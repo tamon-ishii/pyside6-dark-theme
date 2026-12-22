@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pyside6-dark-theme"
+version = "0.1.0"
+description = "PySide6 QPalette-based dark theme (no custom painting) and runtime-recolorable SVG pictogram icon."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "PySide6-Essentials>=6.5",
+]
+
+[tool.setuptools.packages.find]
+include = ["pyside6_dark_theme*"]
