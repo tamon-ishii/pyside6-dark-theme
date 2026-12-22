@@ -1,4 +1,4 @@
-"""Interactive demo for pyside6_dark_theme (QPalette dark theme + SvgPictogramIcon)."""
+"""Interactive demo for pyside6_dark_theme (QPalette dark theme, ThemeManager, Settings Dialog, SVG icons)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from PySide6.QtGui import QAction, QColor, QPalette
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
-    QColorDialog,
     QComboBox,
     QGroupBox,
     QHBoxLayout,
@@ -30,9 +29,23 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from pyside6_dark_theme import DarkThemeColors, SvgPictogramIcon, apply_dark_theme
+from pyside6_dark_theme import (
+    SvgPictogramIcon,
+    ThemeConfig,
+    ThemeManager,
+    ThemeSettingsDialog,
+)
 
 # Sample monochrome SVG pictograms (using standard stroke/fill styles)
+SVG_APP_LOGO = """
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
+     fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <polygon points="12 2 2 7 12 12 22 7 12 2"/>
+  <polyline points="2 17 12 22 22 17"/>
+  <polyline points="2 12 12 17 22 12"/>
+</svg>
+"""
+
 SVG_SETTINGS = """
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
      fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -74,14 +87,15 @@ SVG_TRASH = """
 
 
 class DemoWindow(QMainWindow):
-    """Demo window showcasing QPalette dark theme, icon theme colors, and per-icon overrides."""
+    """Demo window showcasing ThemeManager, ThemeSettingsDialog, and bound SVG icons."""
 
-    def __init__(self, palette: QPalette) -> None:
+    def __init__(self, theme_manager: ThemeManager) -> None:
         super().__init__()
-        self.setWindowTitle("PySide6 Dark Theme (QPalette) & SVG Pictogram Icon Demo")
-        self.resize(740, 560)
+        self.theme_manager = theme_manager
+        self.setWindowTitle("PySide6 Dark Theme, Key Color Settings & SVG Icon Demo")
+        self.resize(760, 580)
 
-        # Theme-following icons (color omitted -> follow SvgPictogramIcon theme color)
+        # Theme-following icons (color omitted -> follow ThemeManager / SvgPictogramIcon theme)
         self.icon_settings = SvgPictogramIcon(SVG_SETTINGS)
         self.icon_search = SvgPictogramIcon(SVG_SEARCH)
         self.icon_star = SvgPictogramIcon(SVG_STAR)
@@ -94,13 +108,14 @@ class DemoWindow(QMainWindow):
         toolbar.setIconSize(QSize(20, 20))
         self.addToolBar(toolbar)
 
+        act_theme = QAction("Theme Settings...", self)
+        act_theme.triggered.connect(self.open_theme_settings)
+        self.icon_settings.bind(act_theme)
+        toolbar.addAction(act_theme)
+
         act_search = QAction("Search (Theme)", self)
         self.icon_search.bind(act_search)
         toolbar.addAction(act_search)
-
-        act_settings = QAction("Settings (Theme)", self)
-        self.icon_settings.bind(act_settings)
-        toolbar.addAction(act_settings)
 
         act_star = QAction("Favorite (Theme)", self)
         self.icon_star.bind(act_star)
@@ -115,8 +130,23 @@ class DemoWindow(QMainWindow):
         self.setCentralWidget(central)
         root_layout = QVBoxLayout(central)
 
+        # Header showing live 2-layer app icon & Theme Settings launcher
+        header_row = QHBoxLayout()
+        self.app_icon_label = QLabel(self)
+        self.app_icon_label.setFixedSize(40, 40)
+        self.header_info = QLabel(self)
+        self.btn_open_settings = QPushButton("Open Key Color && Theme Settings...", self)
+        self.btn_open_settings.setIconSize(QSize(18, 18))
+        self.icon_settings.bind(self.btn_open_settings)
+        self.btn_open_settings.clicked.connect(self.open_theme_settings)
+
+        header_row.addWidget(self.app_icon_label)
+        header_row.addWidget(self.header_info, 1)
+        header_row.addWidget(self.btn_open_settings)
+        root_layout.addLayout(header_row)
+
         # Runtime SVG icon theme & override controls
-        icon_group = QGroupBox("SVG Pictogram Theme Color & Per-Icon Override", self)
+        icon_group = QGroupBox("SVG Pictogram Theme Color && Per-Icon Override", self)
         icon_layout = QVBoxLayout(icon_group)
 
         btn_row = QHBoxLayout()
@@ -141,27 +171,6 @@ class DemoWindow(QMainWindow):
             btn_row.addWidget(btn)
         icon_layout.addLayout(btn_row)
 
-        theme_row = QHBoxLayout()
-        theme_row.addWidget(QLabel("Icon Theme Color:", self))
-        theme_presets = [
-            ("Palette Default", None),
-            ("Sky Blue (#38BDF8)", "#38BDF8"),
-            ("Emerald (#34D399)", "#34D399"),
-            ("Amber (#FBBF24)", "#FBBF24"),
-        ]
-        for label, hex_color in theme_presets:
-            preset_btn = QPushButton(label, self)
-            if hex_color is None:
-                preset_btn.clicked.connect(self._reset_icon_theme_to_palette)
-            else:
-                preset_btn.clicked.connect(lambda _=False, c=hex_color: self._set_icon_theme(c))
-            theme_row.addWidget(preset_btn)
-
-        pick_theme_btn = QPushButton("Pick Theme Color...", self)
-        pick_theme_btn.clicked.connect(self._pick_theme_color)
-        theme_row.addWidget(pick_theme_btn)
-        icon_layout.addLayout(theme_row)
-
         override_row = QHBoxLayout()
         override_row.addWidget(QLabel("Delete Icon Override:", self))
         btn_rose = QPushButton("Rose (#F87171)", self)
@@ -177,7 +186,7 @@ class DemoWindow(QMainWindow):
 
         root_layout.addWidget(icon_group)
 
-        # Standard widgets showcase (pure QPalette, zero custom painting)
+        # Standard widgets showcase with bound tab icons (pure QPalette, zero custom painting)
         tabs = QTabWidget(self)
         root_layout.addWidget(tabs)
 
@@ -188,7 +197,7 @@ class DemoWindow(QMainWindow):
         line_edit = QLineEdit(self)
         line_edit.setPlaceholderText("Placeholder text in dark QPalette...")
         combo = QComboBox(self)
-        combo.addItems(["Fusion Dark", "Palette Accent Blue", "Zero Custom Paint"])
+        combo.addItems(["Fusion Dark", "Key Color Accent", "Zero Custom Paint"])
         spin = QSpinBox(self)
         spin.setValue(42)
         input_row.addWidget(line_edit, 2)
@@ -221,7 +230,7 @@ class DemoWindow(QMainWindow):
         list_widget.setAlternatingRowColors(True)
         for idx, text in enumerate(
             [
-                "Item 1 - Theme icon follows shared theme color",
+                "Item 1 - Theme icon & Highlight color synced with ThemeManager",
                 "Item 2 - AlternateBase row",
                 "Item 3 - Base row",
                 "Item 4 - AlternateBase row",
@@ -235,37 +244,40 @@ class DemoWindow(QMainWindow):
         controls_layout.addWidget(list_widget)
 
         tabs.addTab(controls_tab, "Controls")
+        self.icon_settings.bind_tab(tabs, controls_tab)
 
         editor_tab = QTextEdit(self)
         editor_tab.setPlainText(
-            "Pure QPalette dark theme.\n"
-            "No paintEvent overrides, no QProxyStyle, no QSS hacks.\n"
-            "Theme icons update together when SvgPictogramIcon.set_theme_color() is called,\n"
-            "while icons with explicit per-icon colors keep their overrides."
+            "Pure QPalette dark theme with ThemeManager & ThemeSettingsDialog.\n"
+            "Click 'Open Key Color & Theme Settings...' to preview key colors in real time,\n"
+            "then Apply/OK to update the app palette, bound icons, tab icons, and 2-layer app icon."
         )
         tabs.addTab(editor_tab, "Text Editor")
+        self.icon_search.bind_tab(tabs, editor_tab)
 
         status = QStatusBar(self)
-        status.showMessage("Ready - Dark theme applied via QPalette (Delete icon has per-icon override)")
         self.setStatusBar(status)
 
-    def _set_icon_theme(self, color: str | QColor) -> None:
-        SvgPictogramIcon.set_theme_color(color)
-        hex_name = QColor(color).name()
+        self.theme_manager.theme_changed.connect(self._on_theme_changed)
+        self._on_theme_changed(self.theme_manager.config, self.theme_manager.palette)
+
+    def open_theme_settings(self) -> None:
+        dialog = ThemeSettingsDialog(self.theme_manager, self)
+        dialog.exec()
+
+    def _on_theme_changed(self, config: ThemeConfig, _palette: QPalette) -> None:
+        app_icon = self.theme_manager.app_icon
+        if app_icon is not None:
+            self.setWindowIcon(app_icon)
+            self.app_icon_label.setPixmap(app_icon.pixmap(40, 40))
+        self.header_info.setText(
+            f"Key Color: {QColor(config.key_color).name()} | "
+            f"Icon Mode: {config.icon_color_mode} | "
+            f"App Icon Sync: {'ON' if config.recolor_app_icon else 'OFF'}"
+        )
         self.statusBar().showMessage(
-            f"Icon theme color -> {hex_name} (per-icon overrides remain preserved)"
+            f"Theme applied: key_color={config.key_color}, icon_mode={config.icon_color_mode}"
         )
-
-    def _reset_icon_theme_to_palette(self) -> None:
-        SvgPictogramIcon.set_theme_palette(QApplication.palette())
-        self.statusBar().showMessage("Synced icon theme color with QApplication QPalette")
-
-    def _pick_theme_color(self) -> None:
-        chosen = QColorDialog.getColor(
-            SvgPictogramIcon.theme_color(), self, "Choose Icon Theme Color"
-        )
-        if chosen.isValid():
-            self._set_icon_theme(chosen)
 
     def _set_trash_override(self, color: str) -> None:
         self.icon_trash.set_color(color)
@@ -280,8 +292,8 @@ class DemoWindow(QMainWindow):
 
 def main() -> int:
     app = QApplication(sys.argv)
-    palette = apply_dark_theme(app, DarkThemeColors())
-    window = DemoWindow(palette)
+    manager = ThemeManager(app, config=ThemeConfig(), app_icon_svg=SVG_APP_LOGO)
+    window = DemoWindow(manager)
     window.show()
     return app.exec()
 

@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from collections import OrderedDict
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 import hashlib
 from pathlib import Path
 from typing import Any
 import weakref
 
 from PySide6.QtCore import QByteArray, QPointF, QRectF, QSize, QSizeF, Qt
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPalette, QPixmap
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPainterPath, QPalette, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 import shiboken6
 
@@ -126,6 +126,8 @@ class SvgPictogramIcon(QIcon):
         self._device_pixel_ratio: float | None = device_pixel_ratio
         self._disabled_alpha_factor: float = disabled_alpha_factor
         self._bound_targets: list[weakref.ref[Any]] = []
+        self._bound_tabs: list[tuple[weakref.ref[Any], weakref.ref[Any]]] = []
+        self._bound_callbacks: list[tuple[weakref.ref[Any], Callable[[SvgPictogramIcon], None]]] = []
 
         # Per-icon color overrides (None means fall back to the shared theme color)
         self._color_override: QColor | None = _to_qcolor(color) if color is not None else None
@@ -384,12 +386,77 @@ class SvgPictogramIcon(QIcon):
         self._bound_targets = alive
         return self
 
+    def bind_tab(self, tab_widget: Any, page: Any) -> SvgPictogramIcon:
+        """Bind this icon to a QTabWidget tab identified by its page widget.
+
+        Because the tab index is resolved dynamically via ``tab_widget.indexOf(page)``,
+        reordering or removing other tabs will never break icon updates.
+        """
+        if not hasattr(tab_widget, "indexOf") or not hasattr(tab_widget, "setTabIcon"):
+            raise TypeError(f"{tab_widget!r} must provide indexOf() and setTabIcon()")
+
+        index = tab_widget.indexOf(page)
+        if index >= 0:
+            tab_widget.setTabIcon(index, self)
+
+        alive: list[tuple[weakref.ref[Any], weakref.ref[Any]]] = []
+        already_bound = False
+        for tab_ref, page_ref in self._bound_tabs:
+            tw = tab_ref()
+            pg = page_ref()
+            if tw is None or pg is None or not _is_qt_object_alive(tw) or not _is_qt_object_alive(pg):
+                continue
+            alive.append((tab_ref, page_ref))
+            if tw is tab_widget and pg is page:
+                already_bound = True
+
+        if not already_bound:
+            alive.append((weakref.ref(tab_widget), weakref.ref(page)))
+        self._bound_tabs = alive
+        return self
+
+    def bind_callback(
+        self,
+        owner: Any,
+        callback: Callable[[SvgPictogramIcon], None],
+    ) -> SvgPictogramIcon:
+        """Register an arbitrary setter callback tied to ``owner``'s lifetime.
+
+        Immediately invokes ``callback(self)`` and re-invokes it on color/theme updates
+        while ``owner`` remains alive.
+        """
+        callback(self)
+        alive: list[tuple[weakref.ref[Any], Callable[[SvgPictogramIcon], None]]] = []
+        for owner_ref, cb in self._bound_callbacks:
+            obj = owner_ref()
+            if obj is None or not _is_qt_object_alive(obj):
+                continue
+            alive.append((owner_ref, cb))
+        alive.append((weakref.ref(owner), callback))
+        self._bound_callbacks = alive
+        return self
+
     def unbind(self, target: Any) -> None:
-        """Stop automatically updating target when this icon is recolored."""
+        """Stop automatically updating target (widget, action, tab page, or callback owner)."""
         self._bound_targets = [
             ref
             for ref in self._bound_targets
             if (obj := ref()) is not None and _is_qt_object_alive(obj) and obj is not target
+        ]
+        self._bound_tabs = [
+            (tab_ref, page_ref)
+            for tab_ref, page_ref in self._bound_tabs
+            if (tw := tab_ref()) is not None
+            and (pg := page_ref()) is not None
+            and _is_qt_object_alive(tw)
+            and _is_qt_object_alive(pg)
+            and tw is not target
+            and pg is not target
+        ]
+        self._bound_callbacks = [
+            (owner_ref, cb)
+            for owner_ref, cb in self._bound_callbacks
+            if (obj := owner_ref()) is not None and _is_qt_object_alive(obj) and obj is not target
         ]
 
     def _depends_on_theme(self) -> bool:
@@ -524,7 +591,7 @@ class SvgPictogramIcon(QIcon):
         return pixmap
 
     def _refresh_bound_targets(self) -> None:
-        """Re-apply this icon to all still-alive bound targets."""
+        """Re-apply this icon to all still-alive bound targets, tabs, and callbacks."""
         alive: list[weakref.ref[Any]] = []
         for ref in self._bound_targets:
             target = ref()
@@ -533,6 +600,108 @@ class SvgPictogramIcon(QIcon):
             target.setIcon(self)
             alive.append(ref)
         self._bound_targets = alive
+
+        alive_tabs: list[tuple[weakref.ref[Any], weakref.ref[Any]]] = []
+        for tab_ref, page_ref in self._bound_tabs:
+            tw = tab_ref()
+            pg = page_ref()
+            if tw is None or pg is None or not _is_qt_object_alive(tw) or not _is_qt_object_alive(pg):
+                continue
+            index = tw.indexOf(pg)
+            if index >= 0:
+                tw.setTabIcon(index, self)
+            alive_tabs.append((tab_ref, page_ref))
+        self._bound_tabs = alive_tabs
+
+        alive_callbacks: list[tuple[weakref.ref[Any], Callable[[SvgPictogramIcon], None]]] = []
+        for owner_ref, cb in self._bound_callbacks:
+            owner = owner_ref()
+            if owner is None or not _is_qt_object_alive(owner):
+                continue
+            cb(self)
+            alive_callbacks.append((owner_ref, cb))
+        self._bound_callbacks = alive_callbacks
+
+
+def create_app_badge_icon(
+    source: SvgSource,
+    background_color: ColorLike,
+    *,
+    foreground_color: ColorLike | None = None,
+    sizes: Sequence[int] = (16, 24, 32, 48, 64, 128, 256),
+    corner_radius_ratio: float = 0.22,
+    padding_ratio: float = 0.20,
+    device_pixel_ratio: float | None = None,
+) -> QIcon:
+    """Create a 2-layer app icon (rounded key-color badge + auto-contrasting SVG pictogram).
+
+    Returns a standard ``QIcon`` populated with multi-size HiDPI ``QPixmap`` entries suitable
+    for ``QApplication.setWindowIcon()`` and preview labels.
+    """
+    from .color_utils import contrasting_text_color
+
+    svg_bytes = _load_svg_bytes(source)
+    renderer = QSvgRenderer(QByteArray(svg_bytes))
+    if not renderer.isValid():
+        raise ValueError("Invalid SVG content for app badge icon")
+
+    bg = _to_qcolor(background_color)
+    fg = _to_qcolor(foreground_color) if foreground_color is not None else contrasting_text_color(bg)
+    dpr = _resolve_dpr(device_pixel_ratio)
+
+    icon = QIcon()
+    for logical_size in sizes:
+        pixel_size = max(1, round(logical_size * dpr))
+
+        # 1) Render tinted pictogram on transparent offscreen pixmap
+        inner_size = max(1.0, logical_size * (1.0 - 2.0 * padding_ratio))
+        fg_pixmap = QPixmap(QSize(pixel_size, pixel_size))
+        fg_pixmap.setDevicePixelRatio(dpr)
+        fg_pixmap.fill(Qt.GlobalColor.transparent)
+
+        default_size = renderer.defaultSize()
+        if default_size.isValid() and default_size.width() > 0 and default_size.height() > 0:
+            fitted = QSizeF(default_size).scaled(
+                QSizeF(inner_size, inner_size),
+                Qt.AspectRatioMode.KeepAspectRatio,
+            )
+        else:
+            fitted = QSizeF(inner_size, inner_size)
+
+        offset = QPointF(
+            (logical_size - fitted.width()) / 2.0,
+            (logical_size - fitted.height()) / 2.0,
+        )
+        fg_bounds = QRectF(offset, fitted)
+
+        fg_painter = QPainter(fg_pixmap)
+        try:
+            fg_painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            renderer.render(fg_painter, fg_bounds)
+            fg_painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+            fg_painter.fillRect(fg_pixmap.rect(), fg)
+        finally:
+            fg_painter.end()
+
+        # 2) Compose rounded badge background + foreground pictogram
+        badge_pixmap = QPixmap(QSize(pixel_size, pixel_size))
+        badge_pixmap.setDevicePixelRatio(dpr)
+        badge_pixmap.fill(Qt.GlobalColor.transparent)
+
+        painter = QPainter(badge_pixmap)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            radius = logical_size * corner_radius_ratio
+            path = QPainterPath()
+            path.addRoundedRect(QRectF(0.0, 0.0, float(logical_size), float(logical_size)), radius, radius)
+            painter.fillPath(path, bg)
+            painter.drawPixmap(0, 0, fg_pixmap)
+        finally:
+            painter.end()
+
+        icon.addPixmap(badge_pixmap)
+
+    return icon
 
 
 def _is_qt_object_alive(obj: Any) -> bool:
