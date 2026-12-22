@@ -74,38 +74,39 @@ SVG_TRASH = """
 
 
 class DemoWindow(QMainWindow):
-    """Demo window showcasing QPalette dark theme and runtime SVG icon recoloring."""
+    """Demo window showcasing QPalette dark theme, icon theme colors, and per-icon overrides."""
 
     def __init__(self, palette: QPalette) -> None:
         super().__init__()
         self.setWindowTitle("PySide6 Dark Theme (QPalette) & SVG Pictogram Icon Demo")
-        self.resize(720, 520)
+        self.resize(740, 560)
 
-        # Create SVG pictogram icons synced with the dark palette
-        self.icon_settings = SvgPictogramIcon.from_palette(SVG_SETTINGS, palette)
-        self.icon_search = SvgPictogramIcon.from_palette(SVG_SEARCH, palette)
-        self.icon_star = SvgPictogramIcon(SVG_STAR, color="#FBBF24")
+        # Theme-following icons (color omitted -> follow SvgPictogramIcon theme color)
+        self.icon_settings = SvgPictogramIcon(SVG_SETTINGS)
+        self.icon_search = SvgPictogramIcon(SVG_SEARCH)
+        self.icon_star = SvgPictogramIcon(SVG_STAR)
+
+        # Per-icon override (always takes precedence over the shared theme color)
         self.icon_trash = SvgPictogramIcon(SVG_TRASH, color="#F87171")
-        self.theme_icons = [self.icon_settings, self.icon_search, self.icon_star, self.icon_trash]
 
         # Toolbar with bound actions
         toolbar = QToolBar("Main Toolbar", self)
         toolbar.setIconSize(QSize(20, 20))
         self.addToolBar(toolbar)
 
-        act_search = QAction("Search", self)
+        act_search = QAction("Search (Theme)", self)
         self.icon_search.bind(act_search)
         toolbar.addAction(act_search)
 
-        act_settings = QAction("Settings", self)
+        act_settings = QAction("Settings (Theme)", self)
         self.icon_settings.bind(act_settings)
         toolbar.addAction(act_settings)
 
-        act_star = QAction("Favorite", self)
+        act_star = QAction("Favorite (Theme)", self)
         self.icon_star.bind(act_star)
         toolbar.addAction(act_star)
 
-        act_delete = QAction("Delete", self)
+        act_delete = QAction("Delete (Override)", self)
         self.icon_trash.bind(act_delete)
         toolbar.addAction(act_delete)
 
@@ -114,16 +115,16 @@ class DemoWindow(QMainWindow):
         self.setCentralWidget(central)
         root_layout = QVBoxLayout(central)
 
-        # Runtime SVG icon recoloring controls
-        icon_group = QGroupBox("SVG Pictogram Runtime Recoloring", self)
+        # Runtime SVG icon theme & override controls
+        icon_group = QGroupBox("SVG Pictogram Theme Color & Per-Icon Override", self)
         icon_layout = QVBoxLayout(icon_group)
 
         btn_row = QHBoxLayout()
-        self.btn_settings = QPushButton("Settings", self)
+        self.btn_settings = QPushButton("Settings (Theme)", self)
         self.btn_settings.setIconSize(QSize(20, 20))
         self.icon_settings.bind(self.btn_settings)
 
-        self.btn_search = QPushButton("Search", self)
+        self.btn_search = QPushButton("Search (Theme)", self)
         self.btn_search.setIconSize(QSize(20, 20))
         self.icon_search.bind(self.btn_search)
 
@@ -132,7 +133,7 @@ class DemoWindow(QMainWindow):
         self.btn_star.setEnabled(False)
         self.icon_star.bind(self.btn_star)
 
-        self.btn_trash = QPushButton("Delete", self)
+        self.btn_trash = QPushButton("Delete (Override)", self)
         self.btn_trash.setIconSize(QSize(20, 20))
         self.icon_trash.bind(self.btn_trash)
 
@@ -140,28 +141,39 @@ class DemoWindow(QMainWindow):
             btn_row.addWidget(btn)
         icon_layout.addLayout(btn_row)
 
-        color_row = QHBoxLayout()
-        color_row.addWidget(QLabel("Change all icons color:", self))
-
-        presets = [
+        theme_row = QHBoxLayout()
+        theme_row.addWidget(QLabel("Icon Theme Color:", self))
+        theme_presets = [
             ("Palette Default", None),
             ("Sky Blue (#38BDF8)", "#38BDF8"),
             ("Emerald (#34D399)", "#34D399"),
             ("Amber (#FBBF24)", "#FBBF24"),
-            ("Rose (#FB7185)", "#FB7185"),
         ]
-        for label, hex_color in presets:
+        for label, hex_color in theme_presets:
             preset_btn = QPushButton(label, self)
             if hex_color is None:
-                preset_btn.clicked.connect(self._reset_icons_to_palette)
+                preset_btn.clicked.connect(self._reset_icon_theme_to_palette)
             else:
-                preset_btn.clicked.connect(lambda _=False, c=hex_color: self._recolor_all(c))
-            color_row.addWidget(preset_btn)
+                preset_btn.clicked.connect(lambda _=False, c=hex_color: self._set_icon_theme(c))
+            theme_row.addWidget(preset_btn)
 
-        pick_btn = QPushButton("Pick Color...", self)
-        pick_btn.clicked.connect(self._pick_custom_color)
-        color_row.addWidget(pick_btn)
-        icon_layout.addLayout(color_row)
+        pick_theme_btn = QPushButton("Pick Theme Color...", self)
+        pick_theme_btn.clicked.connect(self._pick_theme_color)
+        theme_row.addWidget(pick_theme_btn)
+        icon_layout.addLayout(theme_row)
+
+        override_row = QHBoxLayout()
+        override_row.addWidget(QLabel("Delete Icon Override:", self))
+        btn_rose = QPushButton("Rose (#F87171)", self)
+        btn_rose.clicked.connect(lambda: self._set_trash_override("#F87171"))
+        btn_purple = QPushButton("Purple (#C084FC)", self)
+        btn_purple.clicked.connect(lambda: self._set_trash_override("#C084FC"))
+        btn_follow = QPushButton("Reset Delete to Theme", self)
+        btn_follow.clicked.connect(self._reset_trash_to_theme)
+        for btn in (btn_rose, btn_purple, btn_follow):
+            override_row.addWidget(btn)
+        override_row.addStretch()
+        icon_layout.addLayout(override_row)
 
         root_layout.addWidget(icon_group)
 
@@ -208,7 +220,12 @@ class DemoWindow(QMainWindow):
         list_widget = QListWidget(self)
         list_widget.setAlternatingRowColors(True)
         for idx, text in enumerate(
-            ["Item 1 - Active selection uses Highlight role", "Item 2 - AlternateBase row", "Item 3 - Base row", "Item 4 - AlternateBase row"]
+            [
+                "Item 1 - Theme icon follows shared theme color",
+                "Item 2 - AlternateBase row",
+                "Item 3 - Base row",
+                "Item 4 - AlternateBase row",
+            ]
         ):
             item = QListWidgetItem(text)
             if idx == 0:
@@ -223,30 +240,42 @@ class DemoWindow(QMainWindow):
         editor_tab.setPlainText(
             "Pure QPalette dark theme.\n"
             "No paintEvent overrides, no QProxyStyle, no QSS hacks.\n"
-            "All standard widgets follow the rewritten QPalette automatically."
+            "Theme icons update together when SvgPictogramIcon.set_theme_color() is called,\n"
+            "while icons with explicit per-icon colors keep their overrides."
         )
         tabs.addTab(editor_tab, "Text Editor")
 
         status = QStatusBar(self)
-        status.showMessage("Ready - Dark theme applied via QPalette (Fusion style)")
+        status.showMessage("Ready - Dark theme applied via QPalette (Delete icon has per-icon override)")
         self.setStatusBar(status)
 
-    def _recolor_all(self, color: str | QColor) -> None:
-        for icon in self.theme_icons:
-            icon.set_color(color)
+    def _set_icon_theme(self, color: str | QColor) -> None:
+        SvgPictogramIcon.set_theme_color(color)
         hex_name = QColor(color).name()
-        self.statusBar().showMessage(f"Recolored all SVG icons to {hex_name}")
+        self.statusBar().showMessage(
+            f"Icon theme color -> {hex_name} (per-icon overrides remain preserved)"
+        )
 
-    def _reset_icons_to_palette(self) -> None:
-        palette = QApplication.palette()
-        for icon in self.theme_icons:
-            icon.apply_palette(palette)
-        self.statusBar().showMessage("Synced all SVG icons with QApplication QPalette")
+    def _reset_icon_theme_to_palette(self) -> None:
+        SvgPictogramIcon.set_theme_palette(QApplication.palette())
+        self.statusBar().showMessage("Synced icon theme color with QApplication QPalette")
 
-    def _pick_custom_color(self) -> None:
-        chosen = QColorDialog.getColor(self.icon_settings.color, self, "Choose SVG Icon Color")
+    def _pick_theme_color(self) -> None:
+        chosen = QColorDialog.getColor(
+            SvgPictogramIcon.theme_color(), self, "Choose Icon Theme Color"
+        )
         if chosen.isValid():
-            self._recolor_all(chosen)
+            self._set_icon_theme(chosen)
+
+    def _set_trash_override(self, color: str) -> None:
+        self.icon_trash.set_color(color)
+        self.btn_trash.setText("Delete (Override)")
+        self.statusBar().showMessage(f"Delete icon per-icon override -> {color}")
+
+    def _reset_trash_to_theme(self) -> None:
+        self.icon_trash.reset_to_theme()
+        self.btn_trash.setText("Delete (Theme)")
+        self.statusBar().showMessage("Delete icon reset to follow shared icon theme color")
 
 
 def main() -> int:

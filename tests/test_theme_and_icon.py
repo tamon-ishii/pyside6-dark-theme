@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QSize
 from PySide6.QtGui import QAction, QColor, QIcon, QPalette
-from PySide6.QtWidgets import QApplication, QPushButton
+from PySide6.QtWidgets import QApplication, QListWidgetItem, QPushButton
 
 from pyside6_dark_theme import DarkThemeColors, SvgPictogramIcon, apply_dark_theme, build_dark_palette
 
@@ -26,7 +26,12 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.app = QApplication.instance() or QApplication([])
 
+    def setUp(self) -> None:
+        SvgPictogramIcon.reset_theme_color()
+        SvgPictogramIcon.clear_cache()
+
     def tearDown(self) -> None:
+        SvgPictogramIcon.reset_theme_color()
         SvgPictogramIcon.clear_cache()
 
     def test_build_dark_palette_rewrites_roles(self) -> None:
@@ -34,10 +39,22 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
         colors = DarkThemeColors(window="#101216", highlight="#22C55E")
         dark = build_dark_palette(base, colors=colors)
 
-        self.assertEqual(dark.color(QPalette.ColorGroup.Active, QPalette.ColorRole.Window), QColor("#101216"))
-        self.assertEqual(dark.color(QPalette.ColorGroup.Active, QPalette.ColorRole.WindowText), QColor(colors.window_text))
-        self.assertEqual(dark.color(QPalette.ColorGroup.Active, QPalette.ColorRole.Base), QColor(colors.base))
-        self.assertEqual(dark.color(QPalette.ColorGroup.Active, QPalette.ColorRole.Highlight), QColor("#22C55E"))
+        self.assertEqual(
+            dark.color(QPalette.ColorGroup.Active, QPalette.ColorRole.Window),
+            QColor("#101216"),
+        )
+        self.assertEqual(
+            dark.color(QPalette.ColorGroup.Active, QPalette.ColorRole.WindowText),
+            QColor(colors.window_text),
+        )
+        self.assertEqual(
+            dark.color(QPalette.ColorGroup.Active, QPalette.ColorRole.Base),
+            QColor(colors.base),
+        )
+        self.assertEqual(
+            dark.color(QPalette.ColorGroup.Active, QPalette.ColorRole.Highlight),
+            QColor("#22C55E"),
+        )
         self.assertEqual(
             dark.color(QPalette.ColorGroup.Inactive, QPalette.ColorRole.Highlight),
             QColor(colors.inactive_highlight),
@@ -47,8 +64,16 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
             QColor(colors.disabled_text),
         )
 
-    def test_apply_dark_theme_updates_app_palette_and_style(self) -> None:
-        colors = DarkThemeColors()
+    def test_apply_dark_theme_updates_app_palette_style_and_icon_theme(self) -> None:
+        theme_icon = SvgPictogramIcon(SOLID_SQUARE_SVG, sizes=(24,), device_pixel_ratio=1.0)
+        custom_icon = SvgPictogramIcon(
+            SOLID_SQUARE_SVG,
+            color="#F87171",
+            sizes=(24,),
+            device_pixel_ratio=1.0,
+        )
+
+        colors = DarkThemeColors(icon="#94A3B8")
         applied = apply_dark_theme(self.app, colors=colors, use_fusion_style=True)
 
         self.assertEqual(self.app.style().objectName().lower(), "fusion")
@@ -60,6 +85,51 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
             self.app.palette().color(QPalette.ColorGroup.Active, QPalette.ColorRole.Button),
             QColor(colors.button),
         )
+        # Theme-following icon synced with DarkThemeColors.icon; per-icon override preserved
+        self.assertEqual(theme_icon.color, QColor("#94A3B8"))
+        self.assertEqual(theme_icon.disabled_color, QColor(colors.disabled_text))
+        self.assertEqual(custom_icon.color, QColor("#F87171"))
+
+    def test_icon_theme_color_updates_followers_while_per_icon_override_wins(self) -> None:
+        SvgPictogramIcon.set_theme_color("#CBD5E1")
+
+        follower = SvgPictogramIcon(SOLID_SQUARE_SVG, sizes=(24,), device_pixel_ratio=1.0)
+        override = SvgPictogramIcon(
+            SOLID_SQUARE_SVG,
+            color="#F87171",
+            sizes=(24,),
+            device_pixel_ratio=1.0,
+        )
+
+        btn_follower = QPushButton()
+        btn_override = QPushButton()
+        follower.bind(btn_follower)
+        override.bind(btn_override)
+
+        self.assertTrue(follower.uses_theme_color)
+        self.assertFalse(override.uses_theme_color)
+        self.assertEqual(btn_follower.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#CBD5E1"))
+        self.assertEqual(btn_override.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#F87171"))
+
+        # Change shared theme color -> follower updates automatically, override stays red
+        SvgPictogramIcon.set_theme_color("#38BDF8")
+        self.assertEqual(follower.color, QColor("#38BDF8"))
+        self.assertEqual(btn_follower.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#38BDF8"))
+        self.assertEqual(override.color, QColor("#F87171"))
+        self.assertEqual(btn_override.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#F87171"))
+
+        # Give follower an explicit override -> subsequent theme changes no longer affect it
+        follower.set_color("#10B981")
+        self.assertFalse(follower.uses_theme_color)
+        SvgPictogramIcon.set_theme_color("#F59E0B")
+        self.assertEqual(follower.color, QColor("#10B981"))
+        self.assertEqual(btn_follower.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#10B981"))
+
+        # Reset override -> immediately picks up current theme color (#F59E0B)
+        follower.reset_to_theme()
+        self.assertTrue(follower.uses_theme_color)
+        self.assertEqual(follower.color, QColor("#F59E0B"))
+        self.assertEqual(btn_follower.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#F59E0B"))
 
     def test_svg_icon_renders_exact_color_and_recolors_at_runtime(self) -> None:
         icon = SvgPictogramIcon(
@@ -79,8 +149,6 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
         self.assertEqual(disabled_img.pixelColor(12, 12), QColor("#445566"))
 
         # Bind to a button, action, and list item, then recolor at runtime
-        from PySide6.QtWidgets import QListWidgetItem
-
         button = QPushButton()
         action = QAction()
         list_item = QListWidgetItem("Item")
@@ -116,7 +184,7 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
                 dark.color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.WindowText),
             )
             self.assertEqual(
-                selected_img.pixelColor(12, 12),
+                selected_img.pixelColor(12, 24 - 12),
                 dark.color(QPalette.ColorGroup.Active, QPalette.ColorRole.HighlightedText),
             )
         finally:

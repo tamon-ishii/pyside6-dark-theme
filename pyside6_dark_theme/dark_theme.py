@@ -52,6 +52,9 @@ class DarkThemeColors:
     disabled_base: str = "#1B1C20"
     disabled_highlight: str = "#2C2F36"
 
+    # Shared SVG icon theme color (None = follow window_text / QPalette)
+    icon: str | None = None
+
 
 def build_dark_palette(
     base_palette: QPalette | None = None,
@@ -149,6 +152,7 @@ def apply_dark_theme(
     *,
     use_fusion_style: bool = True,
     set_color_scheme: bool = True,
+    sync_icon_theme: bool = True,
 ) -> QPalette:
     """Apply the QPalette-based dark theme to a QApplication.
 
@@ -160,6 +164,9 @@ def apply_dark_theme(
             across Windows, macOS, and Linux without custom painting.
         set_color_scheme: Also hint Qt 6.5+ styleHints().setColorScheme(Dark)
             when available.
+        sync_icon_theme: Sync ``SvgPictogramIcon``'s shared theme color with the
+            rewritten dark palette (or ``colors.icon`` if specified). Icons with
+            per-icon color overrides keep their individual colors.
 
     Returns:
         The rewritten dark QPalette that was applied to the application.
@@ -180,4 +187,13 @@ def apply_dark_theme(
     # Fetch the current palette and rewrite it for dark mode
     dark_palette = build_dark_palette(app.palette(), colors=colors)
     app.setPalette(dark_palette)
+
+    if sync_icon_theme:
+        from .svg_icon import SvgPictogramIcon
+
+        SvgPictogramIcon.set_theme_palette(
+            dark_palette,
+            color_override=colors.icon if colors is not None else None,
+        )
+
     return dark_palette

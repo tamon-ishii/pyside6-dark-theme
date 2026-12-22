@@ -1,4 +1,4 @@
-"""Runtime-recolorable SVG pictogram QIcon without custom widget/QIconEngine painting."""
+"""Runtime-recolorable SVG pictogram QIcon with theme color + per-icon overrides."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ import shiboken6
 ColorLike = QColor | str | Qt.GlobalColor
 SvgSource = str | Path | bytes | QByteArray
 
+_DEFAULT_THEME_COLOR = "#E8EAED"
 _DEFAULT_SIZES: tuple[int, ...] = (16, 24, 32, 48, 64)
 _MAX_CACHE_ENTRIES = 512
 
@@ -75,23 +76,30 @@ def _load_svg_bytes(source: SvgSource) -> bytes:
 
 
 class SvgPictogramIcon(QIcon):
-    """A QIcon subclass for monochrome SVG pictograms that can be recolored at runtime.
+    """A QIcon subclass for monochrome SVG pictograms with shared theme color and per-icon overrides.
 
-    Instead of subclassing QIconEngine or overriding widget paintEvent (which can cause
-    rendering glitches or PySide6 ownership crashes), this class rasterizes the SVG via
-    QSvgRenderer onto offscreen HiDPI QPixmaps, tints them with CompositionMode_SourceIn,
-    and populates standard QIcon pixmap entries for Normal / Disabled / Active / Selected.
+    Color precedence:
+      1. Per-icon explicit color (passed via ``color=...`` or ``set_color(...)``) always wins.
+      2. Shared theme color (configured via ``SvgPictogramIcon.set_theme_color(...)`` or
+         ``set_theme_palette(...)``) is used whenever no per-icon override is set, and updates
+         all theme-following icons (and their bound widgets/actions) automatically at runtime.
 
-    Use ``bind(widget_or_action)`` if you want ``set_color()`` or ``apply_palette()`` to
-    automatically push the updated icon to widgets/actions that already hold this icon.
+    No custom widget ``paintEvent`` or ``QIconEngine`` subclass is used; tinted HiDPI
+    ``QPixmap`` entries are registered on standard ``QIcon`` modes.
     """
 
     _pixmap_cache: OrderedDict[tuple[str, int, int, float], QPixmap] = OrderedDict()
+    _instances: list[weakref.ref[SvgPictogramIcon]] = []
+
+    _theme_color: QColor = QColor(_DEFAULT_THEME_COLOR)
+    _theme_disabled_color: QColor | None = None
+    _theme_active_color: QColor | None = None
+    _theme_selected_color: QColor | None = None
 
     def __init__(
         self,
         source: SvgSource,
-        color: ColorLike = "#E8EAED",
+        color: ColorLike | None = None,
         *,
         disabled_color: ColorLike | None = None,
         active_color: ColorLike | None = None,
@@ -119,20 +127,110 @@ class SvgPictogramIcon(QIcon):
         self._disabled_alpha_factor: float = disabled_alpha_factor
         self._bound_targets: list[weakref.ref[Any]] = []
 
-        self._color: QColor = _to_qcolor(color)
-        self._disabled_color: QColor = (
-            _to_qcolor(disabled_color)
-            if disabled_color is not None
-            else _dimmed_color(self._color, self._disabled_alpha_factor)
+        # Per-icon color overrides (None means fall back to the shared theme color)
+        self._color_override: QColor | None = _to_qcolor(color) if color is not None else None
+        self._disabled_color_override: QColor | None = (
+            _to_qcolor(disabled_color) if disabled_color is not None else None
         )
-        self._active_color: QColor = (
-            _to_qcolor(active_color) if active_color is not None else QColor(self._color)
+        self._active_color_override: QColor | None = (
+            _to_qcolor(active_color) if active_color is not None else None
         )
-        self._selected_color: QColor = (
-            _to_qcolor(selected_color) if selected_color is not None else QColor(self._color)
+        self._selected_color_override: QColor | None = (
+            _to_qcolor(selected_color) if selected_color is not None else None
         )
 
-        self._rebuild()
+        self._color: QColor = QColor()
+        self._disabled_color: QColor = QColor()
+        self._active_color: QColor = QColor()
+        self._selected_color: QColor = QColor()
+
+        self._register_instance(self)
+        self._apply_effective_colors()
+
+    @classmethod
+    def _register_instance(cls, instance: SvgPictogramIcon) -> None:
+        """Track live instances via weakrefs so theme color changes refresh them automatically."""
+        cls._instances = [ref for ref in cls._instances if ref() is not None]
+        cls._instances.append(weakref.ref(instance))
+
+    @classmethod
+    def theme_color(cls) -> QColor:
+        """Return the current shared icon theme color."""
+        return QColor(cls._theme_color)
+
+    @classmethod
+    def set_theme_color(
+        cls,
+        color: ColorLike,
+        *,
+        disabled_color: ColorLike | None = None,
+        active_color: ColorLike | None = None,
+        selected_color: ColorLike | None = None,
+    ) -> None:
+        """Set the shared theme color for all icons that do not specify an individual color.
+
+        Icons with per-icon color overrides keep their individual colors.
+        """
+        cls._theme_color = _to_qcolor(color)
+        cls._theme_disabled_color = (
+            _to_qcolor(disabled_color) if disabled_color is not None else None
+        )
+        cls._theme_active_color = _to_qcolor(active_color) if active_color is not None else None
+        cls._theme_selected_color = (
+            _to_qcolor(selected_color) if selected_color is not None else None
+        )
+        cls._refresh_theme_followers()
+
+    @classmethod
+    def set_theme_palette(
+        cls,
+        palette: QPalette,
+        *,
+        role: QPalette.ColorRole = QPalette.ColorRole.WindowText,
+        active_role: QPalette.ColorRole | None = None,
+        selected_role: QPalette.ColorRole = QPalette.ColorRole.HighlightedText,
+        color_override: ColorLike | None = None,
+    ) -> None:
+        """Sync the shared icon theme color with a QPalette.
+
+        If ``color_override`` is provided, it is used for Normal/Active while Disabled and
+        Selected still follow the palette.
+        """
+        normal = (
+            _to_qcolor(color_override)
+            if color_override is not None
+            else palette.color(QPalette.ColorGroup.Active, role)
+        )
+        active = (
+            _to_qcolor(color_override)
+            if color_override is not None and active_role is None
+            else palette.color(QPalette.ColorGroup.Active, active_role or role)
+        )
+        cls.set_theme_color(
+            normal,
+            disabled_color=palette.color(QPalette.ColorGroup.Disabled, role),
+            active_color=active,
+            selected_color=palette.color(QPalette.ColorGroup.Active, selected_role),
+        )
+
+    @classmethod
+    def reset_theme_color(cls) -> None:
+        """Reset the shared icon theme color back to its built-in default."""
+        cls.set_theme_color(_DEFAULT_THEME_COLOR)
+
+    @classmethod
+    def _refresh_theme_followers(cls) -> None:
+        """Rebuild every live icon that inherits at least one color from the shared theme."""
+        alive: list[weakref.ref[SvgPictogramIcon]] = []
+        for ref in cls._instances:
+            icon = ref()
+            if icon is None or not _is_qt_object_alive(icon):
+                continue
+            alive.append(ref)
+            if icon._depends_on_theme():
+                icon._apply_effective_colors()
+                icon._refresh_bound_targets()
+        cls._instances = alive
 
     @classmethod
     def from_palette(
@@ -146,7 +244,7 @@ class SvgPictogramIcon(QIcon):
         sizes: Sequence[int] = _DEFAULT_SIZES,
         device_pixel_ratio: float | None = None,
     ) -> SvgPictogramIcon:
-        """Create an SvgPictogramIcon whose state colors match the given QPalette."""
+        """Create an SvgPictogramIcon with explicit per-icon colors taken from a QPalette."""
         normal = palette.color(QPalette.ColorGroup.Active, role)
         disabled = palette.color(QPalette.ColorGroup.Disabled, role)
         active = palette.color(QPalette.ColorGroup.Active, active_role or role)
@@ -167,50 +265,60 @@ class SvgPictogramIcon(QIcon):
         cls._pixmap_cache.clear()
 
     @property
+    def uses_theme_color(self) -> bool:
+        """True when this icon follows the shared theme color (no per-icon primary override)."""
+        return self._color_override is None
+
+    @property
     def color(self) -> QColor:
-        """Current color for QIcon.Mode.Normal."""
+        """Current effective color for QIcon.Mode.Normal."""
         return QColor(self._color)
 
     @property
     def disabled_color(self) -> QColor:
-        """Current color for QIcon.Mode.Disabled."""
+        """Current effective color for QIcon.Mode.Disabled."""
         return QColor(self._disabled_color)
 
     @property
     def active_color(self) -> QColor:
-        """Current color for QIcon.Mode.Active."""
+        """Current effective color for QIcon.Mode.Active."""
         return QColor(self._active_color)
 
     @property
     def selected_color(self) -> QColor:
-        """Current color for QIcon.Mode.Selected."""
+        """Current effective color for QIcon.Mode.Selected."""
         return QColor(self._selected_color)
 
     def set_color(
         self,
-        color: ColorLike,
+        color: ColorLike | None,
         *,
         disabled_color: ColorLike | None = None,
         active_color: ColorLike | None = None,
         selected_color: ColorLike | None = None,
     ) -> SvgPictogramIcon:
-        """Change the icon color at runtime and refresh all bound widgets/actions."""
-        self._color = _to_qcolor(color)
-        self._disabled_color = (
-            _to_qcolor(disabled_color)
-            if disabled_color is not None
-            else _dimmed_color(self._color, self._disabled_alpha_factor)
+        """Set a per-icon color override at runtime (takes precedence over the theme color).
+
+        Pass ``color=None`` to clear the per-icon override and follow the shared theme color.
+        """
+        self._color_override = _to_qcolor(color) if color is not None else None
+        self._disabled_color_override = (
+            _to_qcolor(disabled_color) if disabled_color is not None else None
         )
-        self._active_color = (
-            _to_qcolor(active_color) if active_color is not None else QColor(self._color)
+        self._active_color_override = (
+            _to_qcolor(active_color) if active_color is not None else None
         )
-        self._selected_color = (
-            _to_qcolor(selected_color) if selected_color is not None else QColor(self._color)
+        self._selected_color_override = (
+            _to_qcolor(selected_color) if selected_color is not None else None
         )
 
-        self._rebuild()
+        self._apply_effective_colors()
         self._refresh_bound_targets()
         return self
+
+    def reset_to_theme(self) -> SvgPictogramIcon:
+        """Clear all per-icon color overrides so this icon follows the shared theme color."""
+        return self.set_color(None)
 
     def apply_palette(
         self,
@@ -220,7 +328,7 @@ class SvgPictogramIcon(QIcon):
         active_role: QPalette.ColorRole | None = None,
         selected_role: QPalette.ColorRole = QPalette.ColorRole.HighlightedText,
     ) -> SvgPictogramIcon:
-        """Update the icon's state colors at runtime from a QPalette."""
+        """Update this icon's per-icon colors at runtime from a QPalette."""
         return self.set_color(
             palette.color(QPalette.ColorGroup.Active, role),
             disabled_color=palette.color(QPalette.ColorGroup.Disabled, role),
@@ -230,7 +338,7 @@ class SvgPictogramIcon(QIcon):
 
     def recolored(
         self,
-        color: ColorLike,
+        color: ColorLike | None,
         *,
         disabled_color: ColorLike | None = None,
         active_color: ColorLike | None = None,
@@ -251,8 +359,9 @@ class SvgPictogramIcon(QIcon):
     def bind(self, target: Any) -> SvgPictogramIcon:
         """Apply this icon to target (e.g., QPushButton, QToolButton, QAction) and track it.
 
-        Whenever ``set_color()`` or ``apply_palette()`` is called later, ``target.setIcon(self)``
-        will be invoked automatically. Targets are held via weak references to avoid leaks.
+        Whenever this icon's effective color changes (via ``set_color()``, ``reset_to_theme()``,
+        or a shared theme update), ``target.setIcon(self)`` is invoked automatically.
+        Targets are held via weak references to avoid leaks.
         """
         if not hasattr(target, "setIcon") or not callable(target.setIcon):
             raise TypeError(f"Target {target!r} does not have a callable setIcon() method")
@@ -282,6 +391,66 @@ class SvgPictogramIcon(QIcon):
             for ref in self._bound_targets
             if (obj := ref()) is not None and _is_qt_object_alive(obj) and obj is not target
         ]
+
+    def _depends_on_theme(self) -> bool:
+        """Return True if any mode color is inherited from the shared theme."""
+        return self._color_override is None
+
+    def _apply_effective_colors(self) -> None:
+        """Resolve effective mode colors (per-icon override > shared theme) and rebuild."""
+        if self._color_override is not None:
+            normal = QColor(self._color_override)
+            disabled = (
+                QColor(self._disabled_color_override)
+                if self._disabled_color_override is not None
+                else _dimmed_color(normal, self._disabled_alpha_factor)
+            )
+            active = (
+                QColor(self._active_color_override)
+                if self._active_color_override is not None
+                else QColor(normal)
+            )
+            selected = (
+                QColor(self._selected_color_override)
+                if self._selected_color_override is not None
+                else QColor(normal)
+            )
+        else:
+            cls = type(self)
+            normal = QColor(cls._theme_color)
+            disabled = (
+                QColor(self._disabled_color_override)
+                if self._disabled_color_override is not None
+                else (
+                    QColor(cls._theme_disabled_color)
+                    if cls._theme_disabled_color is not None
+                    else _dimmed_color(normal, self._disabled_alpha_factor)
+                )
+            )
+            active = (
+                QColor(self._active_color_override)
+                if self._active_color_override is not None
+                else (
+                    QColor(cls._theme_active_color)
+                    if cls._theme_active_color is not None
+                    else QColor(normal)
+                )
+            )
+            selected = (
+                QColor(self._selected_color_override)
+                if self._selected_color_override is not None
+                else (
+                    QColor(cls._theme_selected_color)
+                    if cls._theme_selected_color is not None
+                    else QColor(normal)
+                )
+            )
+
+        self._color = normal
+        self._disabled_color = disabled
+        self._active_color = active
+        self._selected_color = selected
+        self._rebuild()
 
     def _rebuild(self) -> None:
         """Render tinted pixmaps for all modes and sizes, then swap into self."""
