@@ -301,8 +301,7 @@ class DemoWindow(QMainWindow):
             self.setWindowIcon(app_icon)
             self.app_icon_label.setPixmap(app_icon.pixmap(40, 40))
         self.header_info.setText(
-            f"Key Color: {QColor(config.key_color).name()} | "
-            f"Icon Mode: {config.icon_color_mode} | "
+            f"Key Color: {QColor(config.key_color).name()}  |  Icon Mode: {config.icon_color_mode}\n"
             f"App Icon Sync: {'ON' if config.recolor_app_icon else 'OFF'}"
         )
         self.statusBar().showMessage(
