@@ -36,6 +36,7 @@ from pyside6_dark_theme import (
     SvgPictogramIcon,
     ThemeConfig,
     ThemeManager,
+    init_theme,
     open_color_settings_dialog,
 )
 
@@ -321,7 +322,12 @@ class DemoWindow(QMainWindow):
 
 def main() -> int:
     app = QApplication(sys.argv)
-    manager = ThemeManager(app, config=ThemeConfig(), app_icon_svg=SVG_APP_LOGO)
+    manager = init_theme(
+        app,
+        default_key_color="#3B82F6",
+        default_icon_color_mode="tinted",
+        app_icon_svg=SVG_APP_LOGO,
+    )
     window = DemoWindow(manager)
     window.show()
     return app.exec()

@@ -7,10 +7,13 @@
 - **純粋な `QPalette` ベースのダークテーマ (`dark_theme.py`)**
   - 既存の `QPalette` を取得し、`Active` / `Inactive` / `Disabled` の各 `ColorGroup` と全 `ColorRole`（`Light`〜`Shadow` のベベル・枠線ロールや Qt 6.6+ の `Accent` を含む）をダーク配色に書き換えます。
   - デフォルトで Qt 標準の `Fusion` スタイルを使用するため、OS ごとの描画差やカスタムペイント由来のバグを避けられます。
-- **キーカラー管理 & リアルタイムローカルプレビュー設定画面 (`theme_manager.py`, `settings_dialog.py`)**
-  - 単一の `key_color` から WCAG コントラスト基準に沿って `Highlight` / `HighlightedText`（白・黒自動判定） / `Inactive Highlight` / `Link` / `Accent` / アイコンテーマカラーを自動生成します。
-  - `ThemeSettingsDialog` は設定画面内のローカルプレビュー領域のみ 30ms デバウンスでリアルタイム更新し、`Apply` / `OK` 確定時のみアプリ全体・登録済みアイコン・2 層アプリアイコンへ一括反映します（キャンセル時はアプリ本体無傷）。
-  - `QSettings` への保存・復元に対応しています。
+- **初期化関数によるアプリ標準カラー設定 & 辞書保存/ロード (`theme_manager.py`)**
+  - `init_theme(app, default_key_color=..., default_icon_color_mode=...)` でアプリ固有の標準キーカラーやアイコンモードを初期化できます。
+  - 設定をロードしないとき（`config_dict=None` や保存ファイル未存在時）はそのデフォルトがアプリの標準として適用され、読み込み辞書に欠損・不正値がある場合や設定ダイアログの **Restore Defaults** でもアプリ標準に揃います。
+  - `manager.to_dict()` / `manager.load_dict(data)` で JSON / YAML / TOML 等へ簡単に保存・復元できます（`QSettings` にも対応）。
+- **キーカラー管理 & オプションのリアルタイムプレビュー設定画面 (`settings_dialog.py`)**
+  - 単一の `key_color` から WCAG 輝度基準で `Highlight` / `HighlightedText`（白・黒自動判定） / `Inactive Highlight` / `Link` / `Accent` / アイコンテーマカラーを自動生成します。
+  - `open_color_settings_dialog(manager, parent=...)` または `manager.open_settings_dialog(...)` で 1 行呼び出し可能。設定画面内のローカルプレビュー領域のみ 30ms デバウンスでリアルタイム更新し、`Apply` / `OK` 確定時のみアプリ全体へ反映します（キャンセル時はアプリ本体無傷）。
 - **`QIcon` 互換の SVG ピクトグラムアイコン (`svg_icon.py`)**
   - `QIcon` を継承しつつ `QIconEngine` サブクラス化は避け、`QSvgRenderer` + `CompositionMode_SourceIn` で HiDPI `QPixmap` を生成して標準 `QIcon` に登録します。
   - **優先順位**：個別指定色（`color=...` / `set_color(...)`） > 共有アイコンテーマカラー（`neutral` / `tinted` / `key_color` / `custom`）。
@@ -27,7 +30,7 @@ pip install -e .
 
 ## 使い方
 
-### 1. 辞書での設定保存・ロードと、オプションのカラー設定ダイアログ（推奨）
+### 1. アプリ標準の初期化・辞書での保存/ロード・オプション設定ダイアログ（推奨）
 
 ```python
 import json
@@ -36,18 +39,22 @@ import sys
 from PySide6.QtWidgets import QApplication, QMainWindow, QPushButton
 from pyside6_dark_theme import (
     SvgPictogramIcon,
-    ThemeManager,
+    init_theme,
     open_color_settings_dialog,
 )
 
 app = QApplication(sys.argv)
 config_path = Path("theme.json")
 
-# 起動時: ファイルから読み込んだ辞書をそのままロードして適用
+# 保存ファイルがなければ None -> 下の default_* がそのままアプリの標準になる
 saved_dict = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else None
-manager = ThemeManager(
+
+manager = init_theme(
     app,
-    config_dict=saved_dict,
+    default_key_color="#10B981",          # アプリ標準のキーカラー
+    default_icon_color_mode="tinted",     # アプリ標準のアイコン連動モード
+    default_recolor_app_icon=True,
+    config_dict=saved_dict,               # 保存済み辞書があればロード（欠損キーはアプリ標準で補完）
     app_icon_svg="icons/app_logo.svg",
 )
 
@@ -59,7 +66,7 @@ btn_settings = QPushButton("Theme Settings...")
 settings_icon.bind(btn_settings)
 
 def on_open_settings() -> None:
-    # オプションのカラー設定ダイアログを 1 行で起動（表示項目もオプションで切替可）
+    # オプションのカラー設定ダイアログを 1 行で起動（Restore Defaults もアプリ標準へ戻る）
     updated_dict = open_color_settings_dialog(
         manager,
         parent=window,
@@ -71,8 +78,9 @@ def on_open_settings() -> None:
 
 btn_settings.clicked.connect(on_open_settings)
 
-# 実行時に任意の辞書をロードして反映することも可能
-# manager.load_dict({"key_color": "#10B981", "icon_color_mode": "tinted"})
+# 実行時に任意の辞書をロードして反映 / アプリ標準へリセット
+# manager.load_dict({"key_color": "#38BDF8", "icon_color_mode": "key_color"})
+# manager.reset_to_defaults()
 
 # color を個別指定したアイコンは、テーマカラーを変えても個別色が優先される
 delete_icon = SvgPictogramIcon("icons/trash.svg", color="#F87171")

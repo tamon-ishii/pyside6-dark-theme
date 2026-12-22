@@ -1,4 +1,4 @@
-"""ThemeConfig and ThemeManager for key-color theming, dict serialization, icon syncing, and app icons."""
+"""ThemeConfig, ThemeManager, and init_theme for key-color theming, dict serialization, and app icons."""
 
 from __future__ import annotations
 
@@ -71,22 +71,47 @@ class ThemeConfig:
         }
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> ThemeConfig:
-        """Create a ThemeConfig from a dictionary, safely falling back on missing/invalid entries."""
+    def from_dict(
+        cls,
+        data: Mapping[str, Any],
+        *,
+        defaults: ThemeConfig | None = None,
+    ) -> ThemeConfig:
+        """Create a ThemeConfig from a dictionary, falling back to ``defaults`` on missing/invalid entries."""
         if not isinstance(data, Mapping):
             raise TypeError(f"Expected a mapping for ThemeConfig.from_dict(), got {type(data).__name__}")
 
-        mode_raw = data.get("icon_color_mode", "tinted")
-        mode: IconColorMode = mode_raw if mode_raw in VALID_ICON_COLOR_MODES else "tinted"
+        fb = defaults or cls()
 
-        key_raw = data.get("key_color", "#3B82F6")
-        key_color = str(key_raw) if key_raw is not None and QColor(str(key_raw)).isValid() else "#3B82F6"
+        mode_raw = data.get("icon_color_mode", fb.icon_color_mode)
+        mode: IconColorMode = mode_raw if mode_raw in VALID_ICON_COLOR_MODES else fb.icon_color_mode
 
-        custom_raw = data.get("custom_icon_color")
-        custom_str = str(custom_raw).strip() if custom_raw is not None else ""
-        custom_color = custom_str if custom_str and QColor(custom_str).isValid() else None
+        key_raw = data.get("key_color", fb.key_color)
+        key_color = (
+            str(key_raw)
+            if key_raw is not None and QColor(str(key_raw)).isValid()
+            else fb.key_color
+        )
 
-        recolor_app_icon = _parse_bool(data.get("recolor_app_icon", True), default=True)
+        if "custom_icon_color" in data:
+            custom_raw = data.get("custom_icon_color")
+            if custom_raw is None:
+                custom_color = None
+            else:
+                custom_str = str(custom_raw).strip()
+                if not custom_str:
+                    custom_color = None
+                elif QColor(custom_str).isValid():
+                    custom_color = custom_str
+                else:
+                    custom_color = fb.custom_icon_color
+        else:
+            custom_color = fb.custom_icon_color
+
+        recolor_app_icon = _parse_bool(
+            data.get("recolor_app_icon", fb.recolor_app_icon),
+            default=fb.recolor_app_icon,
+        )
 
         return cls(
             key_color=key_color,
@@ -107,33 +132,45 @@ class ThemeConfig:
             settings.endGroup()
 
     @classmethod
-    def load_from_settings(cls, settings: QSettings, *, group: str = "theme") -> ThemeConfig:
-        """Restore ThemeConfig from a QSettings group (falling back to defaults safely)."""
+    def load_from_settings(
+        cls,
+        settings: QSettings,
+        *,
+        group: str = "theme",
+        defaults: ThemeConfig | None = None,
+    ) -> ThemeConfig:
+        """Restore ThemeConfig from a QSettings group, falling back to ``defaults`` when absent."""
+        fb = defaults or cls()
         settings.beginGroup(group)
         try:
-            key_color = settings.value("key_color", "#3B82F6")
-            mode = settings.value("icon_color_mode", "tinted")
-            custom_raw = settings.value("custom_icon_color", "")
-            recolor_raw = settings.value("recolor_app_icon", True)
+            has_key_color = settings.contains("key_color")
+            has_mode = settings.contains("icon_color_mode")
+            has_custom = settings.contains("custom_icon_color")
+            has_recolor = settings.contains("recolor_app_icon")
+
+            data: dict[str, Any] = {}
+            if has_key_color:
+                data["key_color"] = settings.value("key_color")
+            if has_mode:
+                data["icon_color_mode"] = settings.value("icon_color_mode")
+            if has_custom:
+                custom_val = settings.value("custom_icon_color")
+                data["custom_icon_color"] = custom_val if custom_val else None
+            if has_recolor:
+                data["recolor_app_icon"] = settings.value("recolor_app_icon")
         finally:
             settings.endGroup()
 
-        return cls.from_dict(
-            {
-                "key_color": key_color,
-                "icon_color_mode": mode,
-                "custom_icon_color": custom_raw if custom_raw else None,
-                "recolor_app_icon": recolor_raw,
-            }
-        )
+        return cls.from_dict(data, defaults=fb)
 
 
 class ThemeManager(QObject):
     """Single source of truth for applying key-color themes, icon theme colors, and app icons.
 
-    Supports exporting/loading plain dictionaries via ``to_dict()`` / ``load_dict()`` so apps
-    can save theme settings into their own JSON/YAML/TOML/config files, and opening the
-    optional color settings dialog via ``open_settings_dialog()``.
+    Supports an application-specific ``default_config`` (used when no saved settings are loaded,
+    when filling missing/invalid keys in loaded dicts, and when resetting to defaults), plain
+    dictionary export/load via ``to_dict()`` / ``load_dict()``, and opening the optional color
+    settings dialog via ``open_settings_dialog()``.
     """
 
     theme_changed = Signal(object, QPalette)
@@ -142,6 +179,7 @@ class ThemeManager(QObject):
         self,
         app: QApplication,
         *,
+        default_config: ThemeConfig | None = None,
         config: ThemeConfig | None = None,
         config_dict: Mapping[str, Any] | None = None,
         base_colors: DarkThemeColors | None = None,
@@ -156,6 +194,7 @@ class ThemeManager(QObject):
             raise ValueError("Pass either config or config_dict, not both")
 
         self._app = app
+        self._default_config: ThemeConfig = default_config or ThemeConfig()
         self._base_colors = base_colors or DarkThemeColors()
         self._app_icon_svg = app_icon_svg
         self._settings = settings
@@ -165,11 +204,15 @@ class ThemeManager(QObject):
         if config is not None:
             initial_config = config
         elif config_dict is not None:
-            initial_config = ThemeConfig.from_dict(config_dict)
+            initial_config = ThemeConfig.from_dict(config_dict, defaults=self._default_config)
         elif settings is not None:
-            initial_config = ThemeConfig.load_from_settings(settings, group=settings_group)
+            initial_config = ThemeConfig.load_from_settings(
+                settings,
+                group=settings_group,
+                defaults=self._default_config,
+            )
         else:
-            initial_config = ThemeConfig()
+            initial_config = self._default_config
 
         self._config: ThemeConfig = initial_config
         self._colors: DarkThemeColors = self.build_preview_colors(initial_config)
@@ -178,6 +221,11 @@ class ThemeManager(QObject):
 
         if apply_immediately:
             self.apply(initial_config, save=False)
+
+    @property
+    def default_config(self) -> ThemeConfig:
+        """Application default ThemeConfig used when no settings are loaded or upon reset."""
+        return self._default_config
 
     @property
     def config(self) -> ThemeConfig:
@@ -215,14 +263,23 @@ class ThemeManager(QObject):
         apply: bool = True,
         save: bool = True,
     ) -> ThemeConfig:
-        """Load theme settings from a dictionary and optionally apply them immediately."""
-        loaded = ThemeConfig.from_dict(data)
+        """Load theme settings from a dictionary (falling back to ``default_config``) and apply."""
+        loaded = ThemeConfig.from_dict(data, defaults=self._default_config)
         if apply:
             self.apply(loaded, save=save)
         else:
             self._config = loaded
             self._colors = self.build_preview_colors(loaded)
         return loaded
+
+    def reset_to_defaults(self, *, apply: bool = True, save: bool = True) -> ThemeConfig:
+        """Reset current theme settings back to this application's ``default_config``."""
+        if apply:
+            self.apply(self._default_config, save=save)
+        else:
+            self._config = self._default_config
+            self._colors = self.build_preview_colors(self._default_config)
+        return self._default_config
 
     def open_settings_dialog(
         self,
@@ -314,3 +371,44 @@ class ThemeManager(QObject):
 
         self.theme_changed.emit(self._config, QPalette(self._palette))
         return QPalette(self._palette)
+
+
+def init_theme(
+    app: QApplication,
+    *,
+    default_key_color: str = "#3B82F6",
+    default_icon_color_mode: IconColorMode = "tinted",
+    default_custom_icon_color: str | None = None,
+    default_recolor_app_icon: bool = True,
+    default_config: ThemeConfig | None = None,
+    config_dict: Mapping[str, Any] | None = None,
+    base_colors: DarkThemeColors | None = None,
+    app_icon_svg: SvgSource | None = None,
+    settings: QSettings | None = None,
+    settings_group: str = "theme",
+    use_fusion_style: bool = True,
+    apply_immediately: bool = True,
+) -> ThemeManager:
+    """Initialize the app's dark theme with application-defined default key color & options.
+
+    When ``config_dict`` is ``None`` (and ``settings`` has no saved values), the defaults
+    configured here become the app's standard appearance. Missing/invalid fields in loaded
+    settings and the settings dialog's "Restore Defaults" button also fall back to these defaults.
+    """
+    resolved_default = default_config or ThemeConfig(
+        key_color=default_key_color,
+        icon_color_mode=default_icon_color_mode,
+        custom_icon_color=default_custom_icon_color,
+        recolor_app_icon=default_recolor_app_icon,
+    )
+    return ThemeManager(
+        app,
+        default_config=resolved_default,
+        config_dict=config_dict,
+        base_colors=base_colors,
+        app_icon_svg=app_icon_svg,
+        settings=settings,
+        settings_group=settings_group,
+        use_fusion_style=use_fusion_style,
+        apply_immediately=apply_immediately,
+    )

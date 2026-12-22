@@ -14,7 +14,7 @@ from .settings_dialog import (
     open_color_settings_dialog,
 )
 from .svg_icon import SvgPictogramIcon, create_app_badge_icon
-from .theme_manager import IconColorMode, ThemeConfig, ThemeManager
+from .theme_manager import IconColorMode, ThemeConfig, ThemeManager, init_theme
 
 __all__ = [
     "DEFAULT_KEY_COLOR_PRESETS",
@@ -31,6 +31,7 @@ __all__ = [
     "create_app_badge_icon",
     "derive_dark_colors",
     "ensure_dark_bg_visibility",
+    "init_theme",
     "open_color_settings_dialog",
     "relative_luminance",
 ]

@@ -172,7 +172,7 @@ class ThemeSettingsDialog(QDialog):
         self._key_pick_btn.clicked.connect(self._open_key_color_picker)
 
         self._key_hex_edit = QLineEdit(self._draft.key_color, self)
-        self._key_hex_edit.setPlaceholderText("#3B82F6")
+        self._key_hex_edit.setPlaceholderText(self._manager.default_config.key_color)
         self._key_hex_edit.setMaximumWidth(110)
         self._key_hex_edit.textChanged.connect(self._on_key_hex_edited)
 
@@ -353,7 +353,7 @@ class ThemeSettingsDialog(QDialog):
         self.accept()
 
     def _restore_defaults(self) -> None:
-        self.set_draft_config(ThemeConfig(), immediate=True)
+        self.set_draft_config(self._manager.default_config, immediate=True)
 
     def _sync_controls_from_draft(self) -> None:
         self._updating_controls = True
@@ -505,6 +505,7 @@ def open_color_settings_dialog(
     target: ThemeManager | QApplication,
     parent: QWidget | None = None,
     *,
+    default_config: ThemeConfig | None = None,
     config_dict: Mapping[str, Any] | None = None,
     app_icon_svg: SvgSource | None = None,
     title: str = "Theme & Key Color Settings",
@@ -518,14 +519,15 @@ def open_color_settings_dialog(
     """One-line helper to open the color settings dialog and receive a plain dict if applied.
 
     Accepts either an existing ``ThemeManager`` or a ``QApplication`` (with optional
-    ``config_dict``). Returns the committed settings as a dictionary ready for JSON/file
-    persistence, or ``None`` if canceled without applying changes.
+    ``default_config`` and ``config_dict``). Returns the committed settings as a dictionary
+    ready for JSON/file persistence, or ``None`` if canceled without applying changes.
     """
     if isinstance(target, ThemeManager):
         manager = target
     elif isinstance(target, QApplication):
         manager = ThemeManager(
             target,
+            default_config=default_config,
             config_dict=config_dict,
             app_icon_svg=app_icon_svg,
             apply_immediately=False,

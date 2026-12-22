@@ -26,6 +26,7 @@ from pyside6_dark_theme import (
     contrasting_text_color,
     create_app_badge_icon,
     derive_dark_colors,
+    init_theme,
     open_color_settings_dialog,
     relative_luminance,
 )
@@ -438,6 +439,50 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
         with patch.object(ThemeSettingsDialog, "exec", lambda _dlg: int(ThemeSettingsDialog.DialogCode.Rejected)):
             canceled = open_color_settings_dialog(self.app, config_dict=result)
         self.assertIsNone(canceled)
+
+    def test_init_theme_app_defaults_fallback_and_restore_defaults(self) -> None:
+        # 1) Without saved settings, init_theme defaults become the app's standard theme
+        manager = init_theme(
+            self.app,
+            default_key_color="#10B981",
+            default_icon_color_mode="key_color",
+            default_recolor_app_icon=False,
+        )
+        self.assertEqual(manager.default_config.key_color, "#10b981")
+        self.assertEqual(manager.config, manager.default_config)
+        self.assertEqual(
+            self.app.palette().color(QPalette.ColorGroup.Active, QPalette.ColorRole.Highlight),
+            QColor("#10B981"),
+        )
+
+        # 2) Partial or malformed loaded dicts fall back to the app's defaults (not library blue)
+        loaded = manager.load_dict({"key_color": "invalid-hex", "icon_color_mode": "bad"})
+        self.assertEqual(loaded, manager.default_config)
+
+        # 3) Change to a user color, then verify Restore Defaults in dialog & reset_to_defaults()
+        manager.load_dict({"key_color": "#F43F5E", "icon_color_mode": "neutral", "recolor_app_icon": True})
+        self.assertEqual(manager.config.key_color, "#f43f5e")
+
+        dialog = ThemeSettingsDialog(manager, debounce_ms=0)
+        dialog._restore_defaults()
+        self.assertEqual(dialog.draft_config, manager.default_config)
+
+        reset_cfg = manager.reset_to_defaults()
+        self.assertEqual(reset_cfg, manager.default_config)
+        self.assertEqual(manager.config.key_color, "#10b981")
+        self.assertFalse(manager.config.recolor_app_icon)
+
+        # 4) Empty QSettings also falls back to app's defaults
+        with tempfile.TemporaryDirectory() as tmpdir:
+            empty_settings = QSettings(str(Path(tmpdir) / "empty.ini"), QSettings.Format.IniFormat)
+            manager2 = init_theme(
+                self.app,
+                default_key_color="#A855F7",
+                default_icon_color_mode="neutral",
+                settings=empty_settings,
+            )
+            self.assertEqual(manager2.config.key_color, "#a855f7")
+            self.assertEqual(manager2.config.icon_color_mode, "neutral")
 
     def test_invalid_svg_raises_value_error(self) -> None:
         with self.assertRaises(ValueError):
