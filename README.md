@@ -32,6 +32,9 @@
   - `QIcon` サブクラスとしてそのまま利用でき、`bind()` / `bind_tab()` / `bind_callback()` でテーマ変更時に UI へ自動反映できます。
   - **色の優先順位**：個別指定色（`color=...` / `set_color(...)`） > 共有アイコンテーマカラー（`neutral` / `tinted` / `key_color` / `custom`）。
   - `create_app_badge_icon()` で、キーカラーの角丸バッジ背景＋輝度自動判定ピクトグラムの 2 層アプリアイコンを生成できます。
+- **ZIP アーカイブからの SVG ロード (`zip://...` 記法) & icon / ZIP エクスポート (`svg_bundle.py`)**
+  - `register_svg_zip("icons.zip")`（エイリアス登録や `init_theme(..., svg_zips=...)` にも対応）で外部 ZIP を登録し、`zip://settings.svg` / `zip://ui/logo.svg` 記法で SVG を直接ロードできます（Qt リソース `:/...` やローカルファイルと混在可能）。
+  - アプリ内で使用した SVG は自動追跡され、`export_used_svgs_to_zip()` でそのまま再ロード可能な ZIP へ、`export_used_icons()` / `icon.export_ico()` / `manager.export_app_icon_ico()` でマルチサイズ `.ico` / `.png` / `.svg` へ書き出せます。
 
 ## インストール
 
@@ -68,13 +71,14 @@ manager = init_theme(
     default_icon_color_mode="tinted",     # アプリ標準のアイコン連動モード
     default_recolor_app_icon=True,
     config_dict=saved_dict,               # 保存済み辞書があればロード（欠損キーはアプリ標準で補完）
-    app_icon_svg="icons/app_logo.svg",
+    svg_zips="assets/icons.zip",          # 外部 SVG ZIP を登録（リストや {alias: path} 辞書も可）
+    app_icon_svg="zip://app_logo.svg",    # 登録済み ZIP からアプリアイコンもロード可能
 )
 
 window = QMainWindow()
 
 # color を省略するとテーマカラーに追従（bind で自動更新）
-settings_icon = SvgPictogramIcon("icons/settings.svg")
+settings_icon = SvgPictogramIcon("zip://settings.svg")
 btn_settings = QPushButton("Theme Settings...")
 settings_icon.bind(btn_settings)
 
@@ -95,10 +99,42 @@ btn_settings.clicked.connect(on_open_settings)
 # manager.reset_to_defaults()
 
 # color を個別指定したアイコンは、テーマカラーを変えても個別色が優先される
-delete_icon = SvgPictogramIcon("icons/trash.svg", color="#F87171")
+delete_icon = SvgPictogramIcon("zip://trash.svg", color="#F87171")
 ```
 
-### 2. 低レベル API（パレット書き換え・アイコン単体利用）
+### 2. ZIP からの SVG ロード & 使用中 SVG の `.ico` / ZIP エクスポート
+
+```python
+from pyside6_dark_theme import (
+    SvgPictogramIcon,
+    export_used_icons,
+    export_used_svgs_to_zip,
+    register_svg_zip,
+)
+
+# 外部 ZIP を登録（デフォルト登録 / エイリアス付き登録）
+register_svg_zip("assets/icons.zip")
+register_svg_zip("assets/brand.zip", alias="brand")
+
+# zip:// 記法でロード（拡張子 .svg の省略も可）
+icon_settings = SvgPictogramIcon("zip://settings.svg")
+icon_save = SvgPictogramIcon("zip://actions/save")
+icon_logo = SvgPictogramIcon("zip://brand/logo.svg")
+
+# 使用中の全 SVG を ZIP にエクスポート（そのまま register_svg_zip() で再ロード可能）
+# include_ico=True にすると各アイコンのマルチサイズ .ico も同梱
+export_used_svgs_to_zip("dist/used_icons.zip", include_ico=True)
+
+# 使用中の全 SVG をフォルダへ .ico / .png / .svg で一括エクスポート
+export_used_icons("dist/icons_ico", format="ico")
+export_used_icons("dist/icons_png", format="png", png_size=64)
+
+# 単体アイコンや 2 層アプリアイコンをマルチサイズ .ico へエクスポート
+icon_settings.export_ico("dist/settings.ico")
+manager.export_app_icon_ico("dist/app.ico")
+```
+
+### 3. 低レベル API（パレット書き換え・アイコン単体利用）
 
 ```python
 from pyside6_dark_theme import DarkThemeColors, SvgPictogramIcon, apply_dark_theme

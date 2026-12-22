@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal
 
 from PySide6.QtCore import QObject, QSettings, Signal
@@ -12,7 +13,10 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 from .color_utils import derive_dark_colors
 from .dark_theme import DarkThemeColors, apply_dark_theme, build_dark_palette
+from .svg_bundle import DEFAULT_ICO_SIZES, export_icon_to_ico, register_svg_zip
 from .svg_icon import SvgSource, create_app_badge_icon
+
+SvgZipRegistration = str | Path | bytes | Sequence[str | Path | bytes] | Mapping[str, str | Path | bytes]
 
 IconColorMode = Literal["neutral", "tinted", "key_color", "custom"]
 VALID_ICON_COLOR_MODES: tuple[IconColorMode, ...] = ("neutral", "tinted", "key_color", "custom")
@@ -164,13 +168,26 @@ class ThemeConfig:
         return cls.from_dict(data, defaults=fb)
 
 
+def _register_svg_zips_arg(svg_zips: SvgZipRegistration | None) -> None:
+    if svg_zips is None:
+        return
+    if isinstance(svg_zips, Mapping):
+        for alias, zip_src in svg_zips.items():
+            register_svg_zip(zip_src, alias=alias)
+    elif isinstance(svg_zips, (str, Path, bytes)):
+        register_svg_zip(svg_zips)
+    else:
+        for zip_src in svg_zips:
+            register_svg_zip(zip_src)
+
+
 class ThemeManager(QObject):
     """Single source of truth for applying key-color themes, icon theme colors, and app icons.
 
     Supports an application-specific ``default_config`` (used when no saved settings are loaded,
     when filling missing/invalid keys in loaded dicts, and when resetting to defaults), plain
-    dictionary export/load via ``to_dict()`` / ``load_dict()``, and opening the optional color
-    settings dialog via ``open_settings_dialog()``.
+    dictionary export/load via ``to_dict()`` / ``load_dict()``, external SVG ZIP registration,
+    and opening the optional color settings dialog via ``open_settings_dialog()``.
     """
 
     theme_changed = Signal(object, QPalette)
@@ -184,6 +201,7 @@ class ThemeManager(QObject):
         config_dict: Mapping[str, Any] | None = None,
         base_colors: DarkThemeColors | None = None,
         app_icon_svg: SvgSource | None = None,
+        svg_zips: SvgZipRegistration | None = None,
         settings: QSettings | None = None,
         settings_group: str = "theme",
         use_fusion_style: bool = True,
@@ -192,6 +210,8 @@ class ThemeManager(QObject):
         super().__init__(app)
         if config is not None and config_dict is not None:
             raise ValueError("Pass either config or config_dict, not both")
+
+        _register_svg_zips_arg(svg_zips)
 
         self._app = app
         self._default_config: ThemeConfig = default_config or ThemeConfig()
@@ -251,6 +271,18 @@ class ThemeManager(QObject):
     def app_icon_svg(self) -> SvgSource | None:
         """SVG source used to generate the 2-layer app badge icon."""
         return self._app_icon_svg
+
+    def export_app_icon_ico(
+        self,
+        output_path: str | Path,
+        *,
+        sizes: Sequence[int] = DEFAULT_ICO_SIZES,
+    ) -> Path:
+        """Export the current 2-layer app icon (reflecting key color) to a multi-size ``.ico`` file."""
+        icon = self.build_preview_app_icon(self._config, sizes=tuple(int(s) for s in sizes), device_pixel_ratio=1.0)
+        if icon is None:
+            raise ValueError("Cannot export app icon: app_icon_svg was not configured")
+        return export_icon_to_ico(icon, output_path, sizes=sizes)
 
     def to_dict(self) -> dict[str, Any]:
         """Export the current committed theme settings as a plain dictionary for file persistence."""
@@ -384,6 +416,7 @@ def init_theme(
     config_dict: Mapping[str, Any] | None = None,
     base_colors: DarkThemeColors | None = None,
     app_icon_svg: SvgSource | None = None,
+    svg_zips: SvgZipRegistration | None = None,
     settings: QSettings | None = None,
     settings_group: str = "theme",
     use_fusion_style: bool = True,
@@ -391,9 +424,9 @@ def init_theme(
 ) -> ThemeManager:
     """Initialize the app's dark theme with application-defined default key color & options.
 
-    When ``config_dict`` is ``None`` (and ``settings`` has no saved values), the defaults
-    configured here become the app's standard appearance. Missing/invalid fields in loaded
-    settings and the settings dialog's "Restore Defaults" button also fall back to these defaults.
+    Pass ``svg_zips`` (single path, list of paths, or ``{alias: path}`` mapping) to register
+    external SVG ZIP archives immediately so ``app_icon_svg="zip://..."`` and
+    ``SvgPictogramIcon("zip://...")`` work right away.
     """
     resolved_default = default_config or ThemeConfig(
         key_color=default_key_color,
@@ -407,6 +440,7 @@ def init_theme(
         config_dict=config_dict,
         base_colors=base_colors,
         app_icon_svg=app_icon_svg,
+        svg_zips=svg_zips,
         settings=settings,
         settings_group=settings_group,
         use_fusion_style=use_fusion_style,

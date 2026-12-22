@@ -5,14 +5,16 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import struct
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QSettings, QSize
-from PySide6.QtGui import QAction, QColor, QIcon, QPalette
+from PySide6.QtGui import QAction, QColor, QIcon, QImage, QPalette
 from PySide6.QtWidgets import QApplication, QListWidgetItem, QPushButton, QTabWidget, QWidget
 
 from pyside6_dark_theme import (
@@ -23,17 +25,31 @@ from pyside6_dark_theme import (
     ThemeSettingsDialog,
     apply_dark_theme,
     build_dark_palette,
+    clear_registered_svg_zips,
+    clear_used_svgs,
     contrasting_text_color,
     create_app_badge_icon,
     derive_dark_colors,
+    export_icon_to_ico,
+    export_used_icons,
+    export_used_svgs_to_zip,
     init_theme,
+    list_registered_svg_zips,
+    list_used_svgs,
     open_color_settings_dialog,
+    register_svg_zip,
     relative_luminance,
 )
 
 SOLID_SQUARE_SVG = """
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
   <rect x="2" y="2" width="20" height="20" fill="#000000"/>
+</svg>
+"""
+
+SOLID_CIRCLE_SVG = """
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="10" fill="#000000"/>
 </svg>
 """
 
@@ -46,10 +62,14 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
     def setUp(self) -> None:
         SvgPictogramIcon.reset_theme_color()
         SvgPictogramIcon.clear_cache()
+        clear_registered_svg_zips()
+        clear_used_svgs()
 
     def tearDown(self) -> None:
         SvgPictogramIcon.reset_theme_color()
         SvgPictogramIcon.clear_cache()
+        clear_registered_svg_zips()
+        clear_used_svgs()
 
     def test_build_dark_palette_rewrites_roles(self) -> None:
         base = self.app.palette()
@@ -483,6 +503,129 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
             )
             self.assertEqual(manager2.config.key_color, "#a855f7")
             self.assertEqual(manager2.config.icon_color_mode, "neutral")
+
+    def test_zip_registration_and_zip_uri_loading(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            default_zip = root / "icons.zip"
+            brand_zip = root / "brand.zip"
+
+            with zipfile.ZipFile(default_zip, "w") as zf:
+                zf.writestr("settings.svg", SOLID_SQUARE_SVG)
+                zf.writestr("actions/save.svg", SOLID_CIRCLE_SVG)
+            with zipfile.ZipFile(brand_zip, "w") as zf:
+                zf.writestr("logo.svg", SOLID_CIRCLE_SVG)
+
+            # Register default + aliased ZIP archives
+            entries = register_svg_zip(default_zip)
+            self.assertEqual(entries, ["actions/save.svg", "settings.svg"])
+            SvgPictogramIcon.register_zip(brand_zip, alias="brand")
+
+            uris = list_registered_svg_zips()
+            self.assertIn("zip://settings.svg", uris)
+            self.assertIn("zip://actions/save.svg", uris)
+            self.assertIn("zip://brand/logo.svg", uris)
+
+            # Load via zip://, omitted .svg, forgiving zip:/, aliased zip://brand/..., and direct zip!
+            icon1 = SvgPictogramIcon("zip://settings.svg", color="#38BDF8", sizes=(24,), device_pixel_ratio=1.0)
+            icon2 = SvgPictogramIcon("zip://actions/save", color="#10B981", sizes=(24,), device_pixel_ratio=1.0)
+            icon3 = SvgPictogramIcon("zip:/settings.svg", color="#F59E0B", sizes=(24,), device_pixel_ratio=1.0)
+            icon4 = SvgPictogramIcon("zip://brand/logo.svg", color="#F43F5E", sizes=(24,), device_pixel_ratio=1.0)
+            icon5 = SvgPictogramIcon(f"{default_zip}!settings.svg", color="#A855F7", sizes=(24,), device_pixel_ratio=1.0)
+
+            self.assertEqual(icon1.pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#38BDF8"))
+            self.assertEqual(icon2.pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#10B981"))
+            self.assertEqual(icon3.pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#F59E0B"))
+            self.assertEqual(icon4.pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#F43F5E"))
+            self.assertEqual(icon5.pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#A855F7"))
+
+            # Register via init_theme(svg_zips=...) and load app_icon_svg from zip://
+            clear_registered_svg_zips()
+            manager = init_theme(
+                self.app,
+                default_key_color="#10B981",
+                svg_zips={"brand": brand_zip},
+                app_icon_svg="zip://brand/logo.svg",
+            )
+            self.assertIsNotNone(manager.app_icon)
+            self.assertFalse(self.app.windowIcon().isNull())
+
+            # Export 2-layer app icon to multi-size .ico and verify ICO header + count
+            app_ico = root / "app.ico"
+            manager.export_app_icon_ico(app_ico, sizes=(16, 32, 64))
+            ico_bytes = app_ico.read_bytes()
+            reserved, ico_type, count = struct.unpack_from("<HHH", ico_bytes, 0)
+            self.assertEqual((reserved, ico_type, count), (0, 1, 3))
+
+    def test_export_used_svgs_to_zip_and_icons_roundtrip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            square_icon = SvgPictogramIcon(
+                SOLID_SQUARE_SVG,
+                name="ui/square",
+                color="#38BDF8",
+                sizes=(24,),
+                device_pixel_ratio=1.0,
+            )
+            circle_icon = SvgPictogramIcon(
+                SOLID_CIRCLE_SVG,
+                name="circle.svg",
+                color="#F43F5E",
+                sizes=(24,),
+                device_pixel_ratio=1.0,
+            )
+
+            used = list_used_svgs()
+            self.assertEqual(set(used.keys()), {"ui/square.svg", "circle.svg"})
+
+            # 1) Export all used SVGs (+ optional .ico) to ZIP
+            exported_zip = root / "used_bundle.zip"
+            written = export_used_svgs_to_zip(
+                exported_zip,
+                include_ico=True,
+                ico_color="#10B981",
+                ico_sizes=(16, 32),
+            )
+            self.assertIn("ui/square.svg", written)
+            self.assertIn("circle.svg", written)
+            self.assertIn("icons/ui/square.ico", written)
+            self.assertIn("icons/circle.ico", written)
+
+            # Re-register the exported ZIP and load via zip:// -> full round-trip
+            register_svg_zip(exported_zip)
+            reloaded = SvgPictogramIcon("zip://ui/square.svg", color="#F59E0B", sizes=(24,), device_pixel_ratio=1.0)
+            self.assertEqual(reloaded.pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#F59E0B"))
+
+            # 2) Export all used SVGs to folder as .ico / .png / .svg
+            ico_files = export_used_icons(root / "out_ico", format="ico", color="#38BDF8", sizes=(16, 48))
+            self.assertEqual(len(ico_files), 2)
+            for ico_path in ico_files:
+                raw = ico_path.read_bytes()
+                self.assertEqual(struct.unpack_from("<HHH", raw, 0), (0, 1, 2))
+                # Verify first embedded payload starts with PNG signature
+                img_offset = struct.unpack_from("<I", raw, 6 + 12)[0]
+                self.assertTrue(raw[img_offset : img_offset + 8].startswith(b"\x89PNG\r\n\x1a\n"))
+
+            png_files = export_used_icons(root / "out_png", format="png", color="#38BDF8", png_size=32)
+            self.assertEqual(len(png_files), 2)
+            img = QImage(str(root / "out_png" / "ui" / "square.png"))
+            self.assertEqual(img.size(), QSize(32, 32))
+            self.assertEqual(img.pixelColor(16, 16), QColor("#38BDF8"))
+
+            svg_files = export_used_icons(root / "out_svg", format="svg")
+            self.assertEqual(len(svg_files), 2)
+            self.assertTrue((root / "out_svg" / "circle.svg").is_file())
+
+            # 3) Single-icon exports (.ico, .png, .svg) + export_icon_to_ico
+            single_ico = square_icon.export_ico(root / "single.ico", sizes=(16, 32))
+            self.assertEqual(struct.unpack_from("<HHH", single_ico.read_bytes(), 0), (0, 1, 2))
+            single_png = circle_icon.export_png(root / "single.png", size=48)
+            self.assertEqual(QImage(str(single_png)).pixelColor(24, 24), QColor("#F43F5E"))
+            single_svg = circle_icon.export_svg(root / "single.svg")
+            self.assertIn(b"<circle", single_svg.read_bytes())
+
+            direct_ico = export_icon_to_ico(square_icon, root / "direct.ico", sizes=(24,))
+            self.assertEqual(struct.unpack_from("<HHH", direct_ico.read_bytes(), 0), (0, 1, 1))
 
     def test_invalid_svg_raises_value_error(self) -> None:
         with self.assertRaises(ValueError):

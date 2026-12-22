@@ -9,10 +9,27 @@ from pathlib import Path
 from typing import Any
 import weakref
 
-from PySide6.QtCore import QByteArray, QPointF, QRectF, QSize, QSizeF, Qt
+from PySide6.QtCore import QByteArray, QFile, QIODevice, QPointF, QRectF, QSize, QSizeF, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPainterPath, QPalette, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 import shiboken6
+
+from .svg_bundle import (
+    DEFAULT_ICO_SIZES,
+    ExportIconFormat,
+    clear_registered_svg_zips,
+    clear_used_svgs,
+    export_icon_to_ico,
+    export_used_icons,
+    export_used_svgs_to_zip,
+    is_zip_svg_uri,
+    list_registered_svg_zips,
+    list_used_svgs,
+    load_svg_from_zip_uri,
+    record_used_svg,
+    register_svg_zip,
+    unregister_svg_zip,
+)
 
 ColorLike = QColor | str | Qt.GlobalColor
 SvgSource = str | Path | bytes | QByteArray
@@ -53,26 +70,42 @@ def _resolve_dpr(device_pixel_ratio: float | None) -> float:
     return 2.0
 
 
-def _load_svg_bytes(source: SvgSource) -> bytes:
-    """Load raw SVG bytes from a file path, inline SVG string, or bytes-like object."""
+def _load_svg_source(source: SvgSource) -> tuple[bytes, str | None]:
+    """Load raw SVG bytes and optional logical name from file, Qt resource, zip:// URI, or inline SVG."""
+    inferred_name: str | None = None
+
     if isinstance(source, QByteArray):
         data = bytes(source.data())
     elif isinstance(source, bytes):
         data = source
     elif isinstance(source, Path):
         data = source.read_bytes()
+        inferred_name = source.name
     elif isinstance(source, str):
         stripped = source.lstrip()
         if stripped.startswith("<") and "<svg" in stripped.lower():
             data = source.encode("utf-8")
+        elif is_zip_svg_uri(source):
+            data, inferred_name = load_svg_from_zip_uri(source)
+        elif source.startswith(":/"):
+            qfile = QFile(source)
+            if not qfile.open(QIODevice.OpenModeFlag.ReadOnly):
+                raise FileNotFoundError(f"Qt resource not found: {source!r}")
+            try:
+                data = bytes(qfile.readAll().data())
+            finally:
+                qfile.close()
+            inferred_name = source[2:].lstrip("/")
         else:
-            data = Path(source).read_bytes()
+            path = Path(source)
+            data = path.read_bytes()
+            inferred_name = path.name
     else:
         raise TypeError(f"Unsupported SVG source type: {type(source).__name__}")
 
     if not data:
         raise ValueError("SVG source is empty")
-    return data
+    return data, inferred_name
 
 
 class SvgPictogramIcon(QIcon):
@@ -84,8 +117,8 @@ class SvgPictogramIcon(QIcon):
          ``set_theme_palette(...)``) is used whenever no per-icon override is set, and updates
          all theme-following icons (and their bound widgets/actions) automatically at runtime.
 
-    No custom widget ``paintEvent`` or ``QIconEngine`` subclass is used; tinted HiDPI
-    ``QPixmap`` entries are registered on standard ``QIcon`` modes.
+    SVG sources can be local file paths, Qt resource paths (``:/...``), registered ZIP archive
+    URIs (``zip://...``), or inline SVG strings/bytes.
     """
 
     _pixmap_cache: OrderedDict[tuple[str, int, int, float], QPixmap] = OrderedDict()
@@ -101,6 +134,7 @@ class SvgPictogramIcon(QIcon):
         source: SvgSource,
         color: ColorLike | None = None,
         *,
+        name: str | None = None,
         disabled_color: ColorLike | None = None,
         active_color: ColorLike | None = None,
         selected_color: ColorLike | None = None,
@@ -114,13 +148,15 @@ class SvgPictogramIcon(QIcon):
         if any(size <= 0 for size in sizes):
             raise ValueError(f"All icon sizes must be positive, got {sizes!r}")
 
-        self._svg_bytes: bytes = _load_svg_bytes(source)
+        self._svg_bytes, inferred_name = _load_svg_source(source)
         self._svg_digest: str = hashlib.sha256(self._svg_bytes).hexdigest()
 
         # Validate SVG upfront so broken paths/markup fail immediately.
         validator = QSvgRenderer(QByteArray(self._svg_bytes))
         if not validator.isValid():
             raise ValueError("Invalid SVG content: QSvgRenderer could not parse the SVG")
+
+        self._svg_name: str = record_used_svg(self._svg_bytes, name=name or inferred_name)
 
         self._sizes: tuple[int, ...] = tuple(int(s) for s in sizes)
         self._device_pixel_ratio: float | None = device_pixel_ratio
@@ -262,14 +298,126 @@ class SvgPictogramIcon(QIcon):
         )
 
     @classmethod
+    def register_zip(cls, zip_source: str | Path | bytes, *, alias: str | None = None) -> list[str]:
+        """Register an external ZIP file so its SVGs can be loaded via ``zip://...`` notation."""
+        return register_svg_zip(zip_source, alias=alias)
+
+    @classmethod
+    def unregister_zip(cls, alias: str | None = None) -> None:
+        """Unregister a named ZIP archive (or all unnamed default ZIPs when alias is None)."""
+        unregister_svg_zip(alias=alias)
+
+    @classmethod
+    def clear_registered_zips(cls) -> None:
+        """Clear all registered SVG ZIP archives."""
+        clear_registered_svg_zips()
+
+    @classmethod
+    def list_registered_zip_svgs(cls, alias: str | None = None) -> list[str]:
+        """List available ``zip://...`` URIs from registered SVG ZIP archives."""
+        return list_registered_svg_zips(alias=alias)
+
+    @classmethod
+    def list_used_svgs(cls) -> dict[str, bytes]:
+        """Return ``{entry_name: svg_bytes}`` for all SVGs loaded during this session."""
+        return list_used_svgs()
+
+    @classmethod
+    def clear_used_svgs(cls) -> None:
+        """Clear the tracked list of used SVG icons."""
+        clear_used_svgs()
+
+    @classmethod
+    def export_used_svgs_to_zip(
+        cls,
+        output_zip: str | Path,
+        *,
+        include_ico: bool = False,
+        ico_color: ColorLike | None = None,
+        ico_sizes: Sequence[int] = DEFAULT_ICO_SIZES,
+    ) -> list[str]:
+        """Export all used SVGs into a ZIP archive (and optionally matching .ico files)."""
+        resolved = _to_qcolor(ico_color) if ico_color is not None else None
+        return export_used_svgs_to_zip(
+            output_zip,
+            include_ico=include_ico,
+            ico_color=resolved,
+            ico_sizes=ico_sizes,
+        )
+
+    @classmethod
+    def export_used_icons(
+        cls,
+        output_dir: str | Path,
+        *,
+        format: ExportIconFormat = "ico",
+        color: ColorLike | None = None,
+        sizes: Sequence[int] = DEFAULT_ICO_SIZES,
+        png_size: int = 64,
+    ) -> list[Path]:
+        """Export all used SVGs to ``output_dir`` as ``.ico``, ``.png``, or ``.svg`` files."""
+        resolved = _to_qcolor(color) if color is not None else None
+        return export_used_icons(
+            output_dir,
+            format=format,
+            color=resolved,
+            sizes=sizes,
+            png_size=png_size,
+        )
+
+    @classmethod
     def clear_cache(cls) -> None:
         """Clear the shared rendered pixmap cache."""
         cls._pixmap_cache.clear()
 
     @property
+    def svg_name(self) -> str:
+        """Logical archive/file name assigned to this SVG for export."""
+        return self._svg_name
+
+    @property
     def uses_theme_color(self) -> bool:
         """True when this icon follows the shared theme color (no per-icon primary override)."""
         return self._color_override is None
+
+    def export_ico(
+        self,
+        output_path: str | Path,
+        *,
+        sizes: Sequence[int] = DEFAULT_ICO_SIZES,
+        mode: QIcon.Mode = QIcon.Mode.Normal,
+    ) -> Path:
+        """Export this icon in its current color as a multi-size ``.ico`` file."""
+        return export_icon_to_ico(self, output_path, sizes=sizes, mode=mode)
+
+    def export_png(
+        self,
+        output_path: str | Path,
+        *,
+        size: int = 64,
+        mode: QIcon.Mode = QIcon.Mode.Normal,
+    ) -> Path:
+        """Export this icon in its current color as a transparent PNG file."""
+        from .svg_bundle import _pixmap_to_png_bytes, _render_svg_pixmap_exact
+
+        mode_colors = {
+            QIcon.Mode.Normal: self._color,
+            QIcon.Mode.Disabled: self._disabled_color,
+            QIcon.Mode.Active: self._active_color,
+            QIcon.Mode.Selected: self._selected_color,
+        }
+        pm = _render_svg_pixmap_exact(self._svg_bytes, int(size), mode_colors[mode])
+        path = Path(output_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(_pixmap_to_png_bytes(pm))
+        return path
+
+    def export_svg(self, output_path: str | Path) -> Path:
+        """Export the raw SVG source of this icon to a ``.svg`` file."""
+        path = Path(output_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(self._svg_bytes)
+        return path
 
     @property
     def color(self) -> QColor:
@@ -627,6 +775,7 @@ def create_app_badge_icon(
     source: SvgSource,
     background_color: ColorLike,
     *,
+    name: str | None = None,
     foreground_color: ColorLike | None = None,
     sizes: Sequence[int] = (16, 24, 32, 48, 64, 128, 256),
     corner_radius_ratio: float = 0.22,
@@ -635,15 +784,17 @@ def create_app_badge_icon(
 ) -> QIcon:
     """Create a 2-layer app icon (rounded key-color badge + auto-contrasting SVG pictogram).
 
-    Returns a standard ``QIcon`` populated with multi-size HiDPI ``QPixmap`` entries suitable
-    for ``QApplication.setWindowIcon()`` and preview labels.
+    Supports local files, Qt resources (``:/...``), registered ZIP URIs (``zip://...``),
+    or inline SVG strings. Returns a standard ``QIcon`` populated with multi-size HiDPI
+    ``QPixmap`` entries suitable for ``QApplication.setWindowIcon()`` and ``export_icon_to_ico()``.
     """
     from .color_utils import contrasting_text_color
 
-    svg_bytes = _load_svg_bytes(source)
+    svg_bytes, inferred_name = _load_svg_source(source)
     renderer = QSvgRenderer(QByteArray(svg_bytes))
     if not renderer.isValid():
         raise ValueError("Invalid SVG content for app badge icon")
+    record_used_svg(svg_bytes, name=name or inferred_name)
 
     bg = _to_qcolor(background_color)
     fg = _to_qcolor(foreground_color) if foreground_color is not None else contrasting_text_color(bg)
