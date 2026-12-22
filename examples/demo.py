@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 import sys
 
 from PySide6.QtCore import QSize, Qt
@@ -10,6 +12,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
+    QFileDialog,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -33,7 +36,7 @@ from pyside6_dark_theme import (
     SvgPictogramIcon,
     ThemeConfig,
     ThemeManager,
-    ThemeSettingsDialog,
+    open_color_settings_dialog,
 )
 
 # Sample monochrome SVG pictograms (using standard stroke/fill styles)
@@ -142,6 +145,13 @@ class DemoWindow(QMainWindow):
 
         header_row.addWidget(self.app_icon_label)
         header_row.addWidget(self.header_info, 1)
+
+        btn_save_json = QPushButton("Save JSON...", self)
+        btn_save_json.clicked.connect(self.save_theme_json)
+        btn_load_json = QPushButton("Load JSON...", self)
+        btn_load_json.clicked.connect(self.load_theme_json)
+        header_row.addWidget(btn_save_json)
+        header_row.addWidget(btn_load_json)
         header_row.addWidget(self.btn_open_settings)
         root_layout.addLayout(header_row)
 
@@ -262,8 +272,27 @@ class DemoWindow(QMainWindow):
         self._on_theme_changed(self.theme_manager.config, self.theme_manager.palette)
 
     def open_theme_settings(self) -> None:
-        dialog = ThemeSettingsDialog(self.theme_manager, self)
-        dialog.exec()
+        updated_dict = open_color_settings_dialog(self.theme_manager, self)
+        if updated_dict is not None:
+            self.statusBar().showMessage(f"Applied settings dict: {json.dumps(updated_dict)}")
+
+    def save_theme_json(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(self, "Save Theme Settings", "theme.json", "JSON (*.json)")
+        if not path:
+            return
+        Path(path).write_text(
+            json.dumps(self.theme_manager.to_dict(), indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        self.statusBar().showMessage(f"Saved theme dict to {path}")
+
+    def load_theme_json(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Load Theme Settings", "", "JSON (*.json)")
+        if not path:
+            return
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        self.theme_manager.load_dict(data)
+        self.statusBar().showMessage(f"Loaded theme dict from {path}")
 
     def _on_theme_changed(self, config: ThemeConfig, _palette: QPalette) -> None:
         app_icon = self.theme_manager.app_icon

@@ -1,12 +1,15 @@
-"""Theme settings dialog with local real-time key color preview (zero custom painting)."""
+"""Optional color settings dialog with local real-time preview (zero custom painting)."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from typing import Any
 
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QColorDialog,
     QComboBox,
@@ -100,7 +103,7 @@ def _apply_palette_recursively(root: QWidget, palette: QPalette) -> None:
 
 
 class ThemeSettingsDialog(QDialog):
-    """Settings dialog with debounced local real-time preview of key color, icons, and app icon.
+    """Optional settings dialog with debounced local real-time preview of key color and icons.
 
     Changes only mutate the local preview sandbox until the user clicks Apply or OK.
     Canceling closes the dialog without disturbing the live application.
@@ -111,19 +114,26 @@ class ThemeSettingsDialog(QDialog):
         theme_manager: ThemeManager,
         parent: QWidget | None = None,
         *,
-        presets: tuple[tuple[str, str], ...] = DEFAULT_KEY_COLOR_PRESETS,
+        title: str = "Theme & Key Color Settings",
+        presets: Sequence[tuple[str, str]] = DEFAULT_KEY_COLOR_PRESETS,
         preview_app_icon_svg: SvgSource | None = None,
+        show_presets: bool = True,
+        show_icon_mode: bool = True,
+        show_app_icon_option: bool = True,
+        show_preview: bool = True,
         debounce_ms: int = 30,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Theme & Key Color Settings")
-        self.resize(620, 560)
+        self.setWindowTitle(title)
+        self.resize(620, 560 if show_preview else 240)
 
         self._manager = theme_manager
         self._draft: ThemeConfig = theme_manager.config
         self._preview_app_svg: SvgSource = (
             preview_app_icon_svg or theme_manager.app_icon_svg or _PREVIEW_APP_SVG
         )
+        self._show_preview = show_preview
+        self._has_applied_changes = False
         self._updating_controls = False
 
         # Debounce timer keeps color-picker dragging smooth at 60fps
@@ -139,14 +149,19 @@ class ThemeSettingsDialog(QDialog):
         form = QFormLayout(config_group)
 
         # Preset color swatches (pure QPushButton + tinted SVG dot icon, no QSS)
-        swatch_row = QHBoxLayout()
+        self._presets_widget = QWidget(config_group)
+        swatch_row = QHBoxLayout(self._presets_widget)
+        swatch_row.setContentsMargins(0, 0, 0, 0)
         for name, hex_color in presets:
-            btn = QPushButton(name, self)
+            btn = QPushButton(name, self._presets_widget)
             btn.setIconSize(QSize(14, 14))
             btn.setIcon(SvgPictogramIcon(_SWATCH_DOT_SVG, color=hex_color, sizes=(16,)))
             btn.clicked.connect(lambda _=False, c=hex_color: self._on_key_color_changed(c))
             swatch_row.addWidget(btn)
-        form.addRow("Presets:", swatch_row)
+        if show_presets and presets:
+            form.addRow("Presets:", self._presets_widget)
+        else:
+            self._presets_widget.hide()
 
         # Custom key color HEX input + picker button
         key_row = QHBoxLayout()
@@ -171,30 +186,40 @@ class ThemeSettingsDialog(QDialog):
         for mode_id, label in _ICON_MODE_OPTIONS:
             self._icon_mode_combo.addItem(label, mode_id)
         self._icon_mode_combo.currentIndexChanged.connect(self._on_icon_mode_changed)
-        form.addRow("Icon Theme Mode:", self._icon_mode_combo)
 
         # Dedicated custom icon color picker (enabled when mode == "custom")
-        custom_icon_row = QHBoxLayout()
+        self._custom_icon_container = QWidget(config_group)
+        custom_icon_row = QHBoxLayout(self._custom_icon_container)
+        custom_icon_row.setContentsMargins(0, 0, 0, 0)
         initial_custom = self._draft.custom_icon_color or "#CBD5E1"
         self._custom_icon_swatch = SvgPictogramIcon(_SWATCH_DOT_SVG, color=initial_custom, sizes=(16,))
-        self._custom_icon_btn = QPushButton("Choose Icon Color...", self)
+        self._custom_icon_btn = QPushButton("Choose Icon Color...", self._custom_icon_container)
         self._custom_icon_btn.setIconSize(QSize(16, 16))
         self._custom_icon_swatch.bind(self._custom_icon_btn)
         self._custom_icon_btn.clicked.connect(self._open_custom_icon_color_picker)
 
-        self._custom_icon_hex = QLineEdit(initial_custom, self)
+        self._custom_icon_hex = QLineEdit(initial_custom, self._custom_icon_container)
         self._custom_icon_hex.setMaximumWidth(110)
         self._custom_icon_hex.textChanged.connect(self._on_custom_icon_hex_edited)
 
         custom_icon_row.addWidget(self._custom_icon_btn)
         custom_icon_row.addWidget(self._custom_icon_hex)
         custom_icon_row.addStretch()
-        form.addRow("Custom Icon Color:", custom_icon_row)
+
+        if show_icon_mode:
+            form.addRow("Icon Theme Mode:", self._icon_mode_combo)
+            form.addRow("Custom Icon Color:", self._custom_icon_container)
+        else:
+            self._icon_mode_combo.hide()
+            self._custom_icon_container.hide()
 
         # App icon sync checkbox
         self._app_icon_check = QCheckBox("Apply key color to app icon badge", self)
         self._app_icon_check.toggled.connect(self._on_recolor_app_icon_toggled)
-        form.addRow("App Icon:", self._app_icon_check)
+        if show_app_icon_option:
+            form.addRow("App Icon:", self._app_icon_check)
+        else:
+            self._app_icon_check.hide()
 
         root_layout.addWidget(config_group)
 
@@ -218,7 +243,7 @@ class ThemeSettingsDialog(QDialog):
         preview_layout.addLayout(app_row)
 
         # Preview icon buttons (theme-following vs disabled vs per-icon override)
-        # Note: explicit initial colors isolate preview icons from global theme changes
+        # Explicit initial colors isolate preview icons from global theme changes
         self._pv_icon_settings = SvgPictogramIcon(_PREVIEW_SETTINGS_SVG, color="#E8EAED")
         self._pv_icon_star = SvgPictogramIcon(_PREVIEW_STAR_SVG, color="#E8EAED")
         self._pv_icon_trash = SvgPictogramIcon(_PREVIEW_TRASH_SVG, color="#F87171")
@@ -267,7 +292,10 @@ class ThemeSettingsDialog(QDialog):
         self._pv_list.setCurrentRow(0)
         preview_layout.addWidget(self._pv_list)
 
-        root_layout.addWidget(self._preview_group)
+        if show_preview:
+            root_layout.addWidget(self._preview_group)
+        else:
+            self._preview_group.hide()
 
         # --- Standard dialog buttons ---
         buttons = QDialogButtonBox(
@@ -286,12 +314,22 @@ class ThemeSettingsDialog(QDialog):
         root_layout.addWidget(buttons)
 
         self._sync_controls_from_draft()
-        self._render_preview_now()
+        if self._show_preview:
+            self._render_preview_now()
+
+    @property
+    def has_applied_changes(self) -> bool:
+        """True if the user applied changes via Apply or OK during this dialog session."""
+        return self._has_applied_changes
 
     @property
     def draft_config(self) -> ThemeConfig:
         """Current unapplied draft ThemeConfig shown in the local preview."""
         return self._draft
+
+    def draft_dict(self) -> dict[str, Any]:
+        """Return the current draft settings as a plain dictionary."""
+        return self._draft.to_dict()
 
     def set_draft_config(self, config: ThemeConfig, *, immediate: bool = False) -> None:
         """Programmatically update the draft config and refresh controls + preview."""
@@ -306,7 +344,9 @@ class ThemeSettingsDialog(QDialog):
         """Commit the current draft config to the live application via ThemeManager."""
         self._preview_timer.stop()
         self._manager.apply(self._draft)
-        self._render_preview_now()
+        self._has_applied_changes = True
+        if self._show_preview:
+            self._render_preview_now()
 
     def _on_accept(self) -> None:
         self.apply_changes()
@@ -427,12 +467,16 @@ class ThemeSettingsDialog(QDialog):
             self.set_draft_config(previous_draft, immediate=True)
 
     def _schedule_preview(self) -> None:
+        if not self._show_preview:
+            return
         if self._preview_timer.interval() == 0:
             self._render_preview_now()
         else:
             self._preview_timer.start()
 
     def _render_preview_now(self) -> None:
+        if not self._show_preview:
+            return
         preview_colors = self._manager.build_preview_colors(self._draft)
         preview_palette = self._manager.build_preview_palette(self._draft)
         _apply_palette_recursively(self._preview_group, preview_palette)
@@ -455,3 +499,51 @@ class ThemeSettingsDialog(QDialog):
             f"Highlight: {preview_colors.highlight} | Text: {preview_colors.highlighted_text} | "
             f"Icon: {effective_icon_color}"
         )
+
+
+def open_color_settings_dialog(
+    target: ThemeManager | QApplication,
+    parent: QWidget | None = None,
+    *,
+    config_dict: Mapping[str, Any] | None = None,
+    app_icon_svg: SvgSource | None = None,
+    title: str = "Theme & Key Color Settings",
+    presets: Sequence[tuple[str, str]] = DEFAULT_KEY_COLOR_PRESETS,
+    show_presets: bool = True,
+    show_icon_mode: bool = True,
+    show_app_icon_option: bool = True,
+    show_preview: bool = True,
+    debounce_ms: int = 30,
+) -> dict[str, Any] | None:
+    """One-line helper to open the color settings dialog and receive a plain dict if applied.
+
+    Accepts either an existing ``ThemeManager`` or a ``QApplication`` (with optional
+    ``config_dict``). Returns the committed settings as a dictionary ready for JSON/file
+    persistence, or ``None`` if canceled without applying changes.
+    """
+    if isinstance(target, ThemeManager):
+        manager = target
+    elif isinstance(target, QApplication):
+        manager = ThemeManager(
+            target,
+            config_dict=config_dict,
+            app_icon_svg=app_icon_svg,
+            apply_immediately=False,
+        )
+    else:
+        raise TypeError(
+            f"target must be ThemeManager or QApplication, got {type(target).__name__}"
+        )
+
+    updated = manager.open_settings_dialog(
+        parent,
+        title=title,
+        presets=presets,
+        preview_app_icon_svg=app_icon_svg,
+        show_presets=show_presets,
+        show_icon_mode=show_icon_mode,
+        show_app_icon_option=show_app_icon_option,
+        show_preview=show_preview,
+        debounce_ms=debounce_ms,
+    )
+    return updated.to_dict() if updated is not None else None

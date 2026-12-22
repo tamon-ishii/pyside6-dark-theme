@@ -8,7 +8,11 @@ from .color_utils import (
     relative_luminance,
 )
 from .dark_theme import DarkThemeColors, apply_dark_theme, build_dark_palette
-from .settings_dialog import DEFAULT_KEY_COLOR_PRESETS, ThemeSettingsDialog
+from .settings_dialog import (
+    DEFAULT_KEY_COLOR_PRESETS,
+    ThemeSettingsDialog,
+    open_color_settings_dialog,
+)
 from .svg_icon import SvgPictogramIcon, create_app_badge_icon
 from .theme_manager import IconColorMode, ThemeConfig, ThemeManager
 
@@ -27,5 +31,6 @@ __all__ = [
     "create_app_badge_icon",
     "derive_dark_colors",
     "ensure_dark_bg_visibility",
+    "open_color_settings_dialog",
     "relative_luminance",
 ]

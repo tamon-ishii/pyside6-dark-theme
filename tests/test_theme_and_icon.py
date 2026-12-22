@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -24,6 +26,7 @@ from pyside6_dark_theme import (
     contrasting_text_color,
     create_app_badge_icon,
     derive_dark_colors,
+    open_color_settings_dialog,
     relative_luminance,
 )
 
@@ -336,6 +339,105 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
         self.assertEqual(copy.color, QColor("#AABBCC"))
         self.assertEqual(original.pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#112233"))
         self.assertEqual(copy.pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#AABBCC"))
+
+    def test_dict_export_and_load_roundtrip_and_fallback(self) -> None:
+        manager = ThemeManager(
+            self.app,
+            config_dict={
+                "key_color": "#F97316",
+                "icon_color_mode": "custom",
+                "custom_icon_color": "#38BDF8",
+                "recolor_app_icon": False,
+            },
+            app_icon_svg=SOLID_SQUARE_SVG,
+        )
+
+        exported = manager.to_dict()
+        # Must be pure JSON-serializable primitives
+        serialized = json.dumps(exported)
+        reloaded_dict = json.loads(serialized)
+
+        self.assertEqual(
+            reloaded_dict,
+            {
+                "key_color": "#f97316",
+                "icon_color_mode": "custom",
+                "custom_icon_color": "#38bdf8",
+                "recolor_app_icon": False,
+            },
+        )
+
+        # Load a new dict at runtime -> palette and theme icon update immediately
+        icon = SvgPictogramIcon(SOLID_SQUARE_SVG, sizes=(24,), device_pixel_ratio=1.0)
+        manager.load_dict(
+            {
+                "key_color": "#10B981",
+                "icon_color_mode": "key_color",
+                "recolor_app_icon": True,
+            }
+        )
+        self.assertEqual(
+            self.app.palette().color(QPalette.ColorGroup.Active, QPalette.ColorRole.Highlight),
+            QColor("#10B981"),
+        )
+        self.assertEqual(icon.color, QColor("#10B981"))
+
+        # Malformed/unknown keys fall back cleanly without raising
+        safe_cfg = manager.load_dict(
+            {
+                "key_color": "not-a-color",
+                "icon_color_mode": "invalid_mode",
+                "custom_icon_color": "",
+                "recolor_app_icon": "false",
+                "unknown_extra_field": 123,
+            },
+            apply=False,
+        )
+        self.assertEqual(safe_cfg.key_color, "#3b82f6")
+        self.assertEqual(safe_cfg.icon_color_mode, "tinted")
+        self.assertIsNone(safe_cfg.custom_icon_color)
+        self.assertFalse(safe_cfg.recolor_app_icon)
+
+    def test_optional_color_settings_dialog_options_and_helper(self) -> None:
+        manager = ThemeManager(
+            self.app,
+            config_dict={"key_color": "#3B82F6", "icon_color_mode": "tinted"},
+        )
+
+        # Dialog visibility options work without error
+        compact = ThemeSettingsDialog(
+            manager,
+            title="Compact Color Picker",
+            show_presets=False,
+            show_icon_mode=False,
+            show_app_icon_option=False,
+            show_preview=False,
+        )
+        self.assertEqual(compact.windowTitle(), "Compact Color Picker")
+        self.assertTrue(compact._presets_widget.isHidden())
+        self.assertTrue(compact._icon_mode_combo.isHidden())
+        self.assertTrue(compact._app_icon_check.isHidden())
+        self.assertTrue(compact._preview_group.isHidden())
+        self.assertFalse(compact.has_applied_changes)
+        self.assertEqual(compact.draft_dict()["key_color"], "#3b82f6")
+
+        # One-line helper returns updated dict when applied, None when canceled
+        def fake_exec_apply(dlg: ThemeSettingsDialog) -> int:
+            dlg.set_draft_config(ThemeConfig(key_color="#EC4899", icon_color_mode="key_color"), immediate=True)
+            dlg.apply_changes()
+            return int(ThemeSettingsDialog.DialogCode.Accepted)
+
+        with patch.object(ThemeSettingsDialog, "exec", fake_exec_apply):
+            result = open_color_settings_dialog(manager)
+        self.assertIsNotNone(result)
+        assert result is not None
+        self.assertEqual(result["key_color"], "#ec4899")
+        self.assertEqual(result["icon_color_mode"], "key_color")
+        self.assertEqual(manager.to_dict(), result)
+
+        with patch.object(ThemeSettingsDialog, "exec", lambda _dlg: int(ThemeSettingsDialog.DialogCode.Rejected)):
+            canceled = open_color_settings_dialog(self.app, config_dict=result)
+        self.assertIsNone(canceled)
 
     def test_invalid_svg_raises_value_error(self) -> None:
         with self.assertRaises(ValueError):

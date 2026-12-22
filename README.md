@@ -27,27 +27,28 @@ pip install -e .
 
 ## 使い方
 
-### 1. `ThemeManager` と設定ダイアログを使う（推奨）
+### 1. 辞書での設定保存・ロードと、オプションのカラー設定ダイアログ（推奨）
 
 ```python
+import json
+from pathlib import Path
 import sys
-from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication, QMainWindow, QPushButton
 from pyside6_dark_theme import (
     SvgPictogramIcon,
-    ThemeConfig,
     ThemeManager,
-    ThemeSettingsDialog,
+    open_color_settings_dialog,
 )
 
 app = QApplication(sys.argv)
-settings = QSettings("MyOrg", "MyApp")
+config_path = Path("theme.json")
 
-# 起動時に保存済み設定を復元してダークテーマ・アイコンテーマ・アプリアイコンを適用
+# 起動時: ファイルから読み込んだ辞書をそのままロードして適用
+saved_dict = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else None
 manager = ThemeManager(
     app,
+    config_dict=saved_dict,
     app_icon_svg="icons/app_logo.svg",
-    settings=settings,
 )
 
 window = QMainWindow()
@@ -56,7 +57,22 @@ window = QMainWindow()
 settings_icon = SvgPictogramIcon("icons/settings.svg")
 btn_settings = QPushButton("Theme Settings...")
 settings_icon.bind(btn_settings)
-btn_settings.clicked.connect(lambda: ThemeSettingsDialog(manager, window).exec())
+
+def on_open_settings() -> None:
+    # オプションのカラー設定ダイアログを 1 行で起動（表示項目もオプションで切替可）
+    updated_dict = open_color_settings_dialog(
+        manager,
+        parent=window,
+        show_app_icon_option=True,
+    )
+    if updated_dict is not None:
+        # 返ってきた辞書（または manager.to_dict()）をそのまま JSON 等へ保存
+        config_path.write_text(json.dumps(updated_dict, indent=2), encoding="utf-8")
+
+btn_settings.clicked.connect(on_open_settings)
+
+# 実行時に任意の辞書をロードして反映することも可能
+# manager.load_dict({"key_color": "#10B981", "icon_color_mode": "tinted"})
 
 # color を個別指定したアイコンは、テーマカラーを変えても個別色が優先される
 delete_icon = SvgPictogramIcon("icons/trash.svg", color="#F87171")
