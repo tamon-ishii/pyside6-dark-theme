@@ -1,24 +1,37 @@
 # pyside6-dark-theme
 
-カスタムペイント（`paintEvent` オーバーライドや `QProxyStyle` / `QIconEngine` サブクラス化）を一切使わず、**`QPalette` の書き換えだけで構成した PySide6 用ダークテーマ**、**キーカラー管理＆リアルタイムプレビュー付き設定画面**、および**テーマカラー連動＋個別色優先対応の SVG ピクトグラムアイコンクラス**を提供します。
+`QPalette` ベースの PySide6 用ダークテーマ、キーカラー連動＆リアルタイムプレビュー付き設定ダイアログ、および実行時に色変更できる `QIcon` 互換の SVG ピクトグラムアイコンライブラリです。
 
-## 特徴
+## スクリーンショット
 
-- **純粋な `QPalette` ベースのダークテーマ (`dark_theme.py`)**
-  - 既存の `QPalette` を取得し、`Active` / `Inactive` / `Disabled` の各 `ColorGroup` と全 `ColorRole`（`Light`〜`Shadow` のベベル・枠線ロールや Qt 6.6+ の `Accent` を含む）をダーク配色に書き換えます。
-  - デフォルトで Qt 標準の `Fusion` スタイルを使用するため、OS ごとの描画差やカスタムペイント由来のバグを避けられます。
-- **初期化関数によるアプリ標準カラー設定 & 辞書保存/ロード (`theme_manager.py`)**
-  - `init_theme(app, default_key_color=..., default_icon_color_mode=...)` でアプリ固有の標準キーカラーやアイコンモードを初期化できます。
-  - 設定をロードしないとき（`config_dict=None` や保存ファイル未存在時）はそのデフォルトがアプリの標準として適用され、読み込み辞書に欠損・不正値がある場合や設定ダイアログの **Restore Defaults** でもアプリ標準に揃います。
-  - `manager.to_dict()` / `manager.load_dict(data)` で JSON / YAML / TOML 等へ簡単に保存・復元できます（`QSettings` にも対応）。
-- **キーカラー管理 & オプションのリアルタイムプレビュー設定画面 (`settings_dialog.py`)**
-  - 単一の `key_color` から WCAG 輝度基準で `Highlight` / `HighlightedText`（白・黒自動判定） / `Inactive Highlight` / `Link` / `Accent` / アイコンテーマカラーを自動生成します。
-  - `open_color_settings_dialog(manager, parent=...)` または `manager.open_settings_dialog(...)` で 1 行呼び出し可能。設定画面内のローカルプレビュー領域のみ 30ms デバウンスでリアルタイム更新し、`Apply` / `OK` 確定時のみアプリ全体へ反映します（キャンセル時はアプリ本体無傷）。
-- **`QIcon` 互換の SVG ピクトグラムアイコン (`svg_icon.py`)**
-  - `QIcon` を継承しつつ `QIconEngine` サブクラス化は避け、`QSvgRenderer` + `CompositionMode_SourceIn` で HiDPI `QPixmap` を生成して標準 `QIcon` に登録します。
-  - **優先順位**：個別指定色（`color=...` / `set_color(...)`） > 共有アイコンテーマカラー（`neutral` / `tinted` / `key_color` / `custom`）。
-  - `bind()`（`QPushButton` / `QAction` / `QListWidgetItem` 等）、`bind_tab()`（`QTabWidget`）、`bind_callback()` で安全に弱参照管理し、テーマ変更時に一括更新できます。
-  - `create_app_badge_icon()` により、キーカラーの角丸バッジ背景＋輝度自動判定ピクトグラムの 2 層アプリアイコンを生成できます。
+### 1. 標準ダークテーマ（Blue キーカラー / Tinted アイコンモード）
+
+![標準ダークテーマ画面](docs/images/demo_default.png)
+
+### 2. カラー設定ダイアログ（ローカルリアルタイムプレビュー）
+
+![カラー設定ダイアログのローカルプレビュー](docs/images/settings_preview.png)
+
+### 3. キーカラー適用後（Emerald 適用 / 個別色指定の Delete アイコンは維持）
+
+![Emerald キーカラー適用後](docs/images/demo_applied.png)
+
+## 主な機能
+
+- **ダークテーマ (`dark_theme.py`)**
+  - 既存の `QPalette` を取得し、`Active` / `Inactive` / `Disabled` の各 `ColorGroup` と全 `ColorRole` をダーク配色へ書き換えます。
+- **キーカラー管理 & アプリ標準の初期化 (`theme_manager.py`)**
+  - `init_theme(app, default_key_color=..., default_icon_color_mode=...)` でアプリ固有の標準キーカラー・アイコンモードを設定できます。
+  - 保存設定をロードしないとき（`config_dict=None` 等）はそのデフォルトがアプリの標準として適用され、設定リセット時もアプリ標準へ戻ります。
+  - `manager.to_dict()` / `manager.load_dict(data)` で JSON / YAML / TOML などの設定ファイルへ簡単に保存・復元できます（`QSettings` にも対応）。
+  - 単一のキーカラーから WCAG 輝度基準で `Highlight` / `HighlightedText`（白・黒自動判定） / `Link` / `Accent` / アイコンテーマカラーを自動生成します。
+- **オプションのカラー設定ダイアログ (`settings_dialog.py`)**
+  - `open_color_settings_dialog(manager, parent=...)` で 1 行呼び出し可能。ダイアログ内のローカルプレビュー領域でキーカラー・アイコン・2 層アプリアイコンをリアルタイム確認でき、`Apply` / `OK` 確定時のみアプリ全体へ反映されます。
+  - `show_presets`, `show_icon_mode`, `show_app_icon_option`, `show_preview` で表示項目をカスタマイズできます。
+- **実行時に色変更できる SVG ピクトグラムアイコン (`svg_icon.py`)**
+  - `QIcon` サブクラスとしてそのまま利用でき、`bind()` / `bind_tab()` / `bind_callback()` でテーマ変更時に UI へ自動反映できます。
+  - **色の優先順位**：個別指定色（`color=...` / `set_color(...)`） > 共有アイコンテーマカラー（`neutral` / `tinted` / `key_color` / `custom`）。
+  - `create_app_badge_icon()` で、キーカラーの角丸バッジ背景＋輝度自動判定ピクトグラムの 2 層アプリアイコンを生成できます。
 
 ## インストール
 
@@ -30,7 +43,7 @@ pip install -e .
 
 ## 使い方
 
-### 1. アプリ標準の初期化・辞書での保存/ロード・オプション設定ダイアログ（推奨）
+### 1. アプリ標準の初期化・辞書での保存/ロード・設定ダイアログ
 
 ```python
 import json
@@ -46,7 +59,7 @@ from pyside6_dark_theme import (
 app = QApplication(sys.argv)
 config_path = Path("theme.json")
 
-# 保存ファイルがなければ None -> 下の default_* がそのままアプリの標準になる
+# 保存ファイルがなければ None -> 下の default_* がアプリの標準になる
 saved_dict = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else None
 
 manager = init_theme(
@@ -73,7 +86,6 @@ def on_open_settings() -> None:
         show_app_icon_option=True,
     )
     if updated_dict is not None:
-        # 返ってきた辞書（または manager.to_dict()）をそのまま JSON 等へ保存
         config_path.write_text(json.dumps(updated_dict, indent=2), encoding="utf-8")
 
 btn_settings.clicked.connect(on_open_settings)
@@ -105,7 +117,7 @@ delete_icon.reset_to_theme()
 ## デモの実行・テスト
 
 ```bash
-# インタラクティブデモの起動（設定ダイアログのリアルタイムプレビューを試せます）
+# インタラクティブデモの起動
 python examples/demo.py
 
 # 自動テスト（ヘッドレス実行可）

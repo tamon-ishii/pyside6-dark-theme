@@ -97,7 +97,7 @@ class DemoWindow(QMainWindow):
         super().__init__()
         self.theme_manager = theme_manager
         self.setWindowTitle("PySide6 Dark Theme, Key Color Settings & SVG Icon Demo")
-        self.resize(760, 580)
+        self.resize(840, 580)
 
         # Theme-following icons (color omitted -> follow ThemeManager / SvgPictogramIcon theme)
         self.icon_settings = SvgPictogramIcon(SVG_SETTINGS)
