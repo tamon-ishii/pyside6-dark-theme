@@ -25,16 +25,19 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QPushButton,
     QSlider,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from .color_utils import relative_luminance
 from .svg_icon import SvgPictogramIcon, SvgSource, create_app_badge_icon
 from .theme_manager import (
     IconColorMode,
     ThemeConfig,
     ThemeManager,
     ThemePreset,
+    generate_random_theme_config,
     list_theme_presets,
 )
 
@@ -137,8 +140,9 @@ def _create_theme_swatch_icon(bg_hex: str, key_hex: str, sel_hex: str | None = N
             painter.setBrush(QColor(key_hex))
             painter.drawEllipse(QRectF(4.5, 4.5, 7.0, 7.0))
 
-        # Subtle neutral border so very dark theme swatches remain visible on dark buttons
-        border_pen = QPen(QColor(255, 255, 255, 70))
+        # Subtle contrast-aware border so very dark and very light swatches remain distinct
+        border_color = QColor(255, 255, 255, 75) if relative_luminance(bg_hex) < 0.35 else QColor(0, 0, 0, 80)
+        border_pen = QPen(border_color)
         border_pen.setWidthF(1.0)
         painter.setPen(border_pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -152,7 +156,7 @@ def _create_theme_swatch_icon(bg_hex: str, key_hex: str, sel_hex: str | None = N
 
 
 class ThemeSettingsDialog(QDialog):
-    """Optional settings dialog with 12 theme presets, full color pickers, and local live preview.
+    """Optional settings dialog with dark & light presets, randomize, color pickers, and live preview.
 
     Changes only mutate the local preview sandbox until the user clicks Apply or OK.
     Canceling closes the dialog without disturbing the live application.
@@ -168,6 +172,7 @@ class ThemeSettingsDialog(QDialog):
         presets: Sequence[tuple[str, str]] = DEFAULT_KEY_COLOR_PRESETS,
         preview_app_icon_svg: SvgSource | None = None,
         show_theme_presets: bool = True,
+        show_randomize: bool = True,
         show_presets: bool = True,
         show_color_fields: bool = True,
         show_icon_mode: bool = True,
@@ -177,7 +182,7 @@ class ThemeSettingsDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(title)
-        self.resize(740, 720 if show_preview else 390)
+        self.resize(750, 740 if show_preview else 410)
 
         self._manager = theme_manager
         self._draft: ThemeConfig = theme_manager.config
@@ -196,24 +201,59 @@ class ThemeSettingsDialog(QDialog):
 
         root_layout = QVBoxLayout(self)
 
-        # --- 12 built-in theme presets (3 rows x 4 columns) ---
+        # --- Built-in theme presets (Dark & Light tabs) + Randomize controls ---
         resolved_themes = tuple(theme_presets) if theme_presets is not None else tuple(list_theme_presets())
+        dark_presets = [p for p in resolved_themes if p.is_dark]
+        light_presets = [p for p in resolved_themes if not p.is_dark]
+
         self._theme_presets_group = QGroupBox(f"Theme Presets ({len(resolved_themes)} Themes)", self)
-        preset_grid = QGridLayout(self._theme_presets_group)
-        preset_grid.setSpacing(6)
-        cols = 4
-        for idx, preset in enumerate(resolved_themes):
-            btn = QPushButton(preset.label, self._theme_presets_group)
-            btn.setIconSize(QSize(16, 16))
-            btn.setIcon(
-                _create_theme_swatch_icon(
-                    preset.config.background_color,
-                    preset.config.key_color,
-                    preset.config.selection_color,
+        presets_outer = QVBoxLayout(self._theme_presets_group)
+
+        def _build_preset_grid_widget(items: Sequence[ThemePreset], columns: int) -> QWidget:
+            container = QWidget(self._theme_presets_group)
+            grid = QGridLayout(container)
+            grid.setContentsMargins(6, 6, 6, 6)
+            grid.setSpacing(6)
+            for idx, preset in enumerate(items):
+                btn = QPushButton(preset.label, container)
+                btn.setIconSize(QSize(16, 16))
+                btn.setIcon(
+                    _create_theme_swatch_icon(
+                        preset.config.background_color,
+                        preset.config.key_color,
+                        preset.config.selection_color,
+                    )
                 )
-            )
-            btn.clicked.connect(lambda _=False, cfg=preset.config: self._apply_theme_preset_draft(cfg))
-            preset_grid.addWidget(btn, idx // cols, idx % cols)
+                btn.clicked.connect(lambda _=False, cfg=preset.config: self._apply_theme_preset_draft(cfg))
+                grid.addWidget(btn, idx // columns, idx % columns)
+            return container
+
+        self._preset_tabs = QTabWidget(self._theme_presets_group)
+        if dark_presets:
+            self._preset_tabs.addTab(_build_preset_grid_widget(dark_presets, 4), f"Dark ({len(dark_presets)})")
+        if light_presets:
+            self._preset_tabs.addTab(_build_preset_grid_widget(light_presets, 3), f"Light ({len(light_presets)})")
+        # Open the tab matching the current draft appearance
+        if relative_luminance(self._draft.background_color) >= 0.35 and self._preset_tabs.count() > 1:
+            self._preset_tabs.setCurrentIndex(1)
+        presets_outer.addWidget(self._preset_tabs)
+
+        self._randomize_widget = QWidget(self._theme_presets_group)
+        rand_row = QHBoxLayout(self._randomize_widget)
+        rand_row.setContentsMargins(0, 0, 0, 0)
+        rand_row.addWidget(QLabel("Auto-Generate:", self._randomize_widget))
+        self._btn_randomize_dark = QPushButton("Randomize Dark", self._randomize_widget)
+        self._btn_randomize_dark.clicked.connect(lambda: self.randomize_draft("dark"))
+        self._btn_randomize_light = QPushButton("Randomize Light", self._randomize_widget)
+        self._btn_randomize_light.clicked.connect(lambda: self.randomize_draft("light"))
+        rand_row.addWidget(self._btn_randomize_dark)
+        rand_row.addWidget(self._btn_randomize_light)
+        rand_row.addStretch()
+
+        if show_randomize:
+            presets_outer.addWidget(self._randomize_widget)
+        else:
+            self._randomize_widget.hide()
 
         if show_theme_presets and resolved_themes:
             root_layout.addWidget(self._theme_presets_group)
@@ -476,6 +516,15 @@ class ThemeSettingsDialog(QDialog):
             self._render_preview_now()
         else:
             self._schedule_preview()
+
+    def randomize_draft(self, appearance: str = "dark") -> ThemeConfig:
+        """Generate a harmonious random dark or light theme into the local preview draft."""
+        generated = generate_random_theme_config(
+            appearance=appearance,  # type: ignore[arg-type]
+            recolor_app_icon=self._draft.recolor_app_icon,
+        )
+        self.set_draft_config(generated, immediate=True)
+        return generated
 
     def apply_changes(self) -> None:
         """Commit the current draft config to the live application via ThemeManager."""
@@ -791,6 +840,7 @@ def open_color_settings_dialog(
     theme_presets: Sequence[ThemePreset] | None = None,
     presets: Sequence[tuple[str, str]] = DEFAULT_KEY_COLOR_PRESETS,
     show_theme_presets: bool = True,
+    show_randomize: bool = True,
     show_presets: bool = True,
     show_color_fields: bool = True,
     show_icon_mode: bool = True,
@@ -826,6 +876,7 @@ def open_color_settings_dialog(
         presets=presets,
         preview_app_icon_svg=app_icon_svg,
         show_theme_presets=show_theme_presets,
+        show_randomize=show_randomize,
         show_presets=show_presets,
         show_color_fields=show_color_fields,
         show_icon_mode=show_icon_mode,

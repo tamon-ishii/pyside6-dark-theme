@@ -174,6 +174,9 @@ def apply_dark_theme(
     if use_fusion_style:
         app.setStyle("Fusion")
 
+    # Fetch the current palette and rewrite it
+    dark_palette = build_dark_palette(app.palette(), colors=colors)
+
     if set_color_scheme:
         style_hints = app.styleHints()
         color_scheme_enum = getattr(Qt, "ColorScheme", None)
@@ -182,10 +185,16 @@ def apply_dark_theme(
             and color_scheme_enum is not None
             and hasattr(style_hints, "setColorScheme")
         ):
-            style_hints.setColorScheme(color_scheme_enum.Dark)
+            from .color_utils import relative_luminance
 
-    # Fetch the current palette and rewrite it for dark mode
-    dark_palette = build_dark_palette(app.palette(), colors=colors)
+            window_color = dark_palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.Window)
+            scheme = (
+                color_scheme_enum.Dark
+                if relative_luminance(window_color) < 0.35
+                else color_scheme_enum.Light
+            )
+            style_hints.setColorScheme(scheme)
+
     app.setPalette(dark_palette)
 
     if sync_icon_theme:
@@ -197,3 +206,6 @@ def apply_dark_theme(
         )
 
     return dark_palette
+
+
+apply_theme = apply_dark_theme

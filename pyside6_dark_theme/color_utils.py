@@ -1,4 +1,4 @@
-"""Color derivation helpers (WCAG contrast, luminance clamping, surface derivation) for themes."""
+"""Color derivation helpers (WCAG contrast, luminance clamping, dark & light surface derivation)."""
 
 from __future__ import annotations
 
@@ -67,7 +67,6 @@ def ensure_dark_bg_visibility(
     h, s, l, a = c.getHslF()
     low = max(0.0, l)
     high = 1.0
-    candidate = QColor(c)
     for _ in range(14):
         mid = (low + high) / 2.0
         candidate = QColor.fromHslF(h if h >= 0.0 else 0.0, max(0.0, s), mid, a)
@@ -76,6 +75,31 @@ def ensure_dark_bg_visibility(
         else:
             high = mid
     return QColor.fromHslF(h if h >= 0.0 else 0.0, max(0.0, s), high, a)
+
+
+def ensure_light_bg_visibility(
+    color: QColor | str,
+    *,
+    max_luminance: float = 0.36,
+) -> QColor:
+    """Deepen overly bright colors in HSL lightness so they remain legible on light surfaces."""
+    c = QColor(color)
+    if not c.isValid():
+        raise ValueError(f"Invalid color: {color!r}")
+    if relative_luminance(c) <= max_luminance:
+        return c
+
+    h, s, l, a = c.getHslF()
+    low = 0.0
+    high = min(1.0, max(0.0, l))
+    for _ in range(14):
+        mid = (low + high) / 2.0
+        candidate = QColor.fromHslF(h if h >= 0.0 else 0.0, max(0.0, s), mid, a)
+        if relative_luminance(candidate) > max_luminance:
+            high = mid
+        else:
+            low = mid
+    return QColor.fromHslF(h if h >= 0.0 else 0.0, max(0.0, s), low, a)
 
 
 def derive_dark_colors(
@@ -88,14 +112,14 @@ def derive_dark_colors(
     custom_icon_color: QColor | str | None = None,
     base_colors: DarkThemeColors | None = None,
 ) -> DarkThemeColors:
-    """Derive a complete, WCAG-friendly DarkThemeColors from key/background/text/selection colors."""
+    """Derive a complete, WCAG-friendly theme palette (dark or light) from key/bg/text/selection."""
     base = base_colors or DarkThemeColors()
 
     raw_key = QColor(key_color)
     if not raw_key.isValid():
         raise ValueError(f"Invalid key color: {key_color!r}")
 
-    # 1) Surface hierarchy derived from background_color (when customized)
+    # 1) Surface hierarchy derived from background_color (supports both dark and light themes)
     if background_color is not None:
         bg_qc = QColor(background_color)
         if not bg_qc.isValid():
@@ -122,18 +146,19 @@ def derive_dark_colors(
             disabled_base = blend_colors(bg_qc, "#000000", 0.14).name()
             disabled_highlight = blend_colors(bg_qc, "#FFFFFF", 0.09).name()
         else:
-            surface_base = blend_colors(bg_qc, "#FFFFFF", 0.50).name()
-            alternate_base = blend_colors(bg_qc, "#000000", 0.04).name()
-            button = blend_colors(bg_qc, "#000000", 0.06).name()
-            tooltip_base = blend_colors(bg_qc, "#FFFFFF", 0.70).name()
-            light = blend_colors(bg_qc, "#FFFFFF", 0.40).name()
-            midlight = blend_colors(bg_qc, "#000000", 0.05).name()
-            mid = blend_colors(bg_qc, "#000000", 0.12).name()
+            surface_base_qc = blend_colors(bg_qc, "#FFFFFF", 0.72)
+            surface_base = surface_base_qc.name()
+            alternate_base = blend_colors(surface_base_qc, bg_qc, 0.55).name()
+            button = blend_colors(bg_qc, "#FFFFFF", 0.35).name()
+            tooltip_base = blend_colors(bg_qc, "#FFFFFF", 0.85).name()
+            light = "#FFFFFF"
+            midlight = blend_colors(bg_qc, "#FFFFFF", 0.30).name()
+            mid = blend_colors(bg_qc, "#000000", 0.14).name()
             dark = blend_colors(bg_qc, "#000000", 0.24).name()
-            shadow = blend_colors(bg_qc, "#000000", 0.40).name()
-            disabled_button = blend_colors(bg_qc, "#000000", 0.03).name()
-            disabled_base = blend_colors(bg_qc, "#000000", 0.02).name()
-            disabled_highlight = blend_colors(bg_qc, "#000000", 0.12).name()
+            shadow = blend_colors(bg_qc, "#000000", 0.42).name()
+            disabled_button = blend_colors(bg_qc, "#000000", 0.04).name()
+            disabled_base = blend_colors(bg_qc, "#000000", 0.03).name()
+            disabled_highlight = blend_colors(bg_qc, "#000000", 0.14).name()
     else:
         window_hex = base.window
         surface_base = base.base
@@ -155,7 +180,7 @@ def derive_dark_colors(
         if not text_qc.isValid():
             raise ValueError(f"Invalid text color: {text_color!r}")
     else:
-        text_qc = QColor(base.window_text)
+        text_qc = QColor(base.window_text if is_dark_bg else "#1F2937")
 
     custom_text = custom_bg or text_qc.name().lower() != QColor(base.window_text).name().lower()
     if custom_text:
@@ -164,7 +189,7 @@ def derive_dark_colors(
         button_text = text_qc.name()
         tooltip_text = text_qc.name()
         placeholder_text = blend_colors(bg_qc, text_qc, 0.50).name()
-        disabled_text = blend_colors(bg_qc, text_qc, 0.42).name()
+        disabled_text = blend_colors(bg_qc, text_qc, 0.44).name()
     else:
         window_text = base.window_text
         text_hex = base.text
@@ -174,7 +199,11 @@ def derive_dark_colors(
         disabled_text = base.disabled_text
 
     # 3) Accent (key_color) and Selection (selection_color or fallback to accent)
-    accent = ensure_dark_bg_visibility(raw_key, min_luminance=0.14) if is_dark_bg else raw_key
+    accent = (
+        ensure_dark_bg_visibility(raw_key, min_luminance=0.14)
+        if is_dark_bg
+        else ensure_light_bg_visibility(raw_key, max_luminance=0.45)
+    )
 
     if selection_color is not None:
         raw_selection = QColor(selection_color)
@@ -183,30 +212,36 @@ def derive_dark_colors(
         highlight = (
             ensure_dark_bg_visibility(raw_selection, min_luminance=0.10)
             if is_dark_bg
-            else raw_selection
+            else ensure_light_bg_visibility(raw_selection, max_luminance=0.50)
         )
     else:
         highlight = accent
 
     highlighted_text = contrasting_text_color(highlight)
-    inactive_highlight = blend_colors(bg_qc, highlight, 0.34)
+    inactive_highlight = blend_colors(bg_qc, highlight, 0.34 if is_dark_bg else 0.24)
     inactive_highlighted_text = contrasting_text_color(
         inactive_highlight,
         light=window_text if is_dark_bg else "#FFFFFF",
-        dark="#111318",
+        dark=window_text if not is_dark_bg else "#111318",
     )
 
-    link = ensure_dark_bg_visibility(raw_key, min_luminance=0.28) if is_dark_bg else raw_key
-    link_visited = blend_colors(link, "#C084FC", 0.35)
+    link = (
+        ensure_dark_bg_visibility(raw_key, min_luminance=0.28)
+        if is_dark_bg
+        else ensure_light_bg_visibility(raw_key, max_luminance=0.26)
+    )
+    link_visited = blend_colors(link, "#7C3AED" if not is_dark_bg else "#C084FC", 0.35)
 
     # 4) Icon theme color
     if icon_color_mode == "neutral":
         icon_hex: str | None = None
     elif icon_color_mode == "tinted":
-        icon_hex = blend_colors(text_qc, accent, 0.32).name()
+        icon_hex = blend_colors(text_qc, accent, 0.34).name()
     elif icon_color_mode == "key_color":
         icon_color = (
-            ensure_dark_bg_visibility(raw_key, min_luminance=0.22) if is_dark_bg else raw_key
+            ensure_dark_bg_visibility(raw_key, min_luminance=0.22)
+            if is_dark_bg
+            else ensure_light_bg_visibility(raw_key, max_luminance=0.30)
         )
         icon_hex = icon_color.name()
     elif icon_color_mode == "custom":
@@ -229,6 +264,7 @@ def derive_dark_colors(
         button_text=button_text,
         tooltip_text=tooltip_text,
         placeholder_text=placeholder_text,
+        bright_text="#DC2626" if not is_dark_bg else base.bright_text,
         light=light,
         midlight=midlight,
         mid=mid,

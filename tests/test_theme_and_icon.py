@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import random
 import struct
 import tempfile
 import unittest
@@ -34,6 +35,7 @@ from pyside6_dark_theme import (
     export_icon_to_ico,
     export_used_icons,
     export_used_svgs_to_zip,
+    generate_random_theme_config,
     get_theme_preset,
     init_theme,
     list_registered_svg_zips,
@@ -445,10 +447,14 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
         self.assertIsNone(safe_cfg.custom_icon_color)
         self.assertFalse(safe_cfg.recolor_app_icon)
 
-    def test_twelve_theme_presets_and_bg_text_selection_customization(self) -> None:
+    def test_eighteen_theme_presets_and_bg_text_selection_customization(self) -> None:
         presets = list_theme_presets()
-        self.assertEqual(len(presets), 12)
-        self.assertEqual(len(THEME_PRESETS), 12)
+        dark_presets = list_theme_presets(appearance="dark")
+        light_presets = list_theme_presets(appearance="light")
+        self.assertEqual(len(presets), 18)
+        self.assertEqual(len(THEME_PRESETS), 18)
+        self.assertEqual(len(dark_presets), 12)
+        self.assertEqual(len(light_presets), 6)
 
         # Initialize app using a named preset as the application's standard default
         manager = init_theme(self.app, default_preset="nordic_slate")
@@ -467,7 +473,7 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
             QColor("#5E81AC"),
         )
 
-        # Every built-in preset must apply cleanly with valid colors
+        # Every built-in dark & light preset must apply cleanly with valid colors
         for preset in presets:
             pal = manager.apply_preset(preset.id)
             self.assertEqual(
@@ -478,6 +484,11 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
                 pal.color(QPalette.ColorGroup.Active, QPalette.ColorRole.WindowText),
                 QColor(preset.config.text_color),
             )
+            win_lum = relative_luminance(pal.color(QPalette.ColorGroup.Active, QPalette.ColorRole.Window))
+            if preset.is_dark:
+                self.assertLess(win_lum, 0.35)
+            else:
+                self.assertGreaterEqual(win_lum, 0.35)
 
         # Verify distinct selection_color vs key_color in Dracula Plum
         manager.apply_preset("dracula_plum")
@@ -494,11 +505,11 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
 
         # Dialog preset click & local preview reflect background/text/selection without mutating live app
         dlg = ThemeSettingsDialog(manager, debounce_ms=0)
-        warm = get_theme_preset("warm_espresso")
+        warm = get_theme_preset("warm_paper")
         dlg._apply_theme_preset_draft(warm)
         self.assertEqual(
             dlg._preview_group.palette().color(QPalette.ColorGroup.Active, QPalette.ColorRole.Window),
-            QColor("#231F1D"),
+            QColor("#F7F2E8"),
         )
         # Live app is still Dracula Plum until applied
         self.assertEqual(manager.config.background_color, "#21222c")
@@ -506,6 +517,32 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
         # Unknown preset raises KeyError
         with self.assertRaises(KeyError):
             get_theme_preset("nonexistent_theme")
+
+    def test_light_theme_and_random_theme_generator(self) -> None:
+        manager = init_theme(self.app, default_preset="daylight_blue")
+        icon = SvgPictogramIcon(SOLID_SQUARE_SVG, sizes=(24,), device_pixel_ratio=1.0)
+
+        # Light theme yields bright window, dark readable text & dark-tinted icon
+        self.assertGreater(relative_luminance(manager.config.background_color), 0.7)
+        self.assertLess(relative_luminance(manager.config.text_color), 0.2)
+        self.assertLess(relative_luminance(icon.color), 0.35)
+
+        # Deterministic random dark & light generation
+        rng = random.Random(42)
+        rand_dark = generate_random_theme_config(appearance="dark", rng=rng)
+        rand_light = generate_random_theme_config(appearance="light", rng=rng)
+        self.assertLess(relative_luminance(rand_dark.background_color), 0.35)
+        self.assertGreater(relative_luminance(rand_dark.text_color), 0.6)
+        self.assertGreaterEqual(relative_luminance(rand_light.background_color), 0.35)
+        self.assertLess(relative_luminance(rand_light.text_color), 0.2)
+
+        # Dialog randomize buttons update local draft without touching live app
+        dlg = ThemeSettingsDialog(manager, debounce_ms=0)
+        generated = dlg.randomize_draft("dark")
+        self.assertEqual(dlg.draft_config, generated)
+        self.assertLess(relative_luminance(dlg.draft_config.background_color), 0.35)
+        # Live app still remains Daylight Blue
+        self.assertEqual(manager.config.background_color, "#f3f4f6")
 
     def test_optional_color_settings_dialog_options_and_helper(self) -> None:
         manager = ThemeManager(

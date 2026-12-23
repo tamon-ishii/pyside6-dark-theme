@@ -5,13 +5,14 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+import random
 from typing import Any, Literal
 
 from PySide6.QtCore import QObject, QSettings, Signal
 from PySide6.QtGui import QColor, QIcon, QPalette
 from PySide6.QtWidgets import QApplication, QWidget
 
-from .color_utils import derive_dark_colors
+from .color_utils import derive_dark_colors, relative_luminance
 from .dark_theme import DarkThemeColors, apply_dark_theme, build_dark_palette
 from .svg_bundle import DEFAULT_ICO_SIZES, export_icon_to_ico, register_svg_zip
 from .svg_icon import SvgSource, create_app_badge_icon
@@ -19,6 +20,7 @@ from .svg_icon import SvgSource, create_app_badge_icon
 SvgZipRegistration = str | Path | bytes | Sequence[str | Path | bytes] | Mapping[str, str | Path | bytes]
 
 IconColorMode = Literal["neutral", "tinted", "key_color", "custom"]
+ThemeAppearance = Literal["dark", "light"]
 VALID_ICON_COLOR_MODES: tuple[IconColorMode, ...] = ("neutral", "tinted", "key_color", "custom")
 
 _DEFAULT_APP_BADGE_NEUTRAL_BG = "#2B2D31"
@@ -194,19 +196,26 @@ class ThemeConfig:
 
 @dataclass(frozen=True)
 class ThemePreset:
-    """Named dark theme preset bundling background, text, key, and selection colors."""
+    """Named theme preset (dark or light) bundling background, text, key, and selection colors."""
 
     id: str
     label: str
     config: ThemeConfig
+    appearance: ThemeAppearance = "dark"
+
+    @property
+    def is_dark(self) -> bool:
+        return self.appearance == "dark"
 
 
 THEME_PRESETS: dict[str, ThemePreset] = {
     preset.id: preset
     for preset in (
+        # --- 12 Dark Themes ---
         ThemePreset(
             id="midnight_blue",
             label="Midnight Blue",
+            appearance="dark",
             config=ThemeConfig(
                 key_color="#3B82F6",
                 background_color="#1E1F22",
@@ -218,6 +227,7 @@ THEME_PRESETS: dict[str, ThemePreset] = {
         ThemePreset(
             id="nordic_slate",
             label="Nordic Slate",
+            appearance="dark",
             config=ThemeConfig(
                 key_color="#88C0D0",
                 background_color="#242933",
@@ -229,6 +239,7 @@ THEME_PRESETS: dict[str, ThemePreset] = {
         ThemePreset(
             id="tokyo_violet",
             label="Tokyo Violet",
+            appearance="dark",
             config=ThemeConfig(
                 key_color="#A855F7",
                 background_color="#1A1B26",
@@ -240,6 +251,7 @@ THEME_PRESETS: dict[str, ThemePreset] = {
         ThemePreset(
             id="forest_emerald",
             label="Forest Emerald",
+            appearance="dark",
             config=ThemeConfig(
                 key_color="#10B981",
                 background_color="#16201C",
@@ -251,6 +263,7 @@ THEME_PRESETS: dict[str, ThemePreset] = {
         ThemePreset(
             id="warm_espresso",
             label="Warm Espresso",
+            appearance="dark",
             config=ThemeConfig(
                 key_color="#F59E0B",
                 background_color="#231F1D",
@@ -262,6 +275,7 @@ THEME_PRESETS: dict[str, ThemePreset] = {
         ThemePreset(
             id="crimson_obsidian",
             label="Crimson Obsidian",
+            appearance="dark",
             config=ThemeConfig(
                 key_color="#F43F5E",
                 background_color="#141417",
@@ -273,6 +287,7 @@ THEME_PRESETS: dict[str, ThemePreset] = {
         ThemePreset(
             id="deep_ocean",
             label="Deep Ocean",
+            appearance="dark",
             config=ThemeConfig(
                 key_color="#06B6D4",
                 background_color="#0F172A",
@@ -284,6 +299,7 @@ THEME_PRESETS: dict[str, ThemePreset] = {
         ThemePreset(
             id="dracula_plum",
             label="Dracula Plum",
+            appearance="dark",
             config=ThemeConfig(
                 key_color="#FF79C6",
                 background_color="#21222C",
@@ -295,6 +311,7 @@ THEME_PRESETS: dict[str, ThemePreset] = {
         ThemePreset(
             id="sunset_terracotta",
             label="Sunset Terracotta",
+            appearance="dark",
             config=ThemeConfig(
                 key_color="#FB923C",
                 background_color="#221B1A",
@@ -306,6 +323,7 @@ THEME_PRESETS: dict[str, ThemePreset] = {
         ThemePreset(
             id="monokai_olive",
             label="Monokai Olive",
+            appearance="dark",
             config=ThemeConfig(
                 key_color="#A6E22E",
                 background_color="#1E1F1C",
@@ -317,6 +335,7 @@ THEME_PRESETS: dict[str, ThemePreset] = {
         ThemePreset(
             id="graphite_mono",
             label="Graphite Mono",
+            appearance="dark",
             config=ThemeConfig(
                 key_color="#9CA3AF",
                 background_color="#1C1C1E",
@@ -328,6 +347,7 @@ THEME_PRESETS: dict[str, ThemePreset] = {
         ThemePreset(
             id="cyber_teal",
             label="Cyber Teal",
+            appearance="dark",
             config=ThemeConfig(
                 key_color="#14B8A6",
                 background_color="#11181C",
@@ -336,17 +356,92 @@ THEME_PRESETS: dict[str, ThemePreset] = {
                 icon_color_mode="tinted",
             ),
         ),
+        # --- 6 Light Themes ---
+        ThemePreset(
+            id="daylight_blue",
+            label="Daylight Blue",
+            appearance="light",
+            config=ThemeConfig(
+                key_color="#2563EB",
+                background_color="#F3F4F6",
+                text_color="#1F2937",
+                selection_color="#3B82F6",
+                icon_color_mode="tinted",
+            ),
+        ),
+        ThemePreset(
+            id="nord_snow",
+            label="Nord Snow",
+            appearance="light",
+            config=ThemeConfig(
+                key_color="#5E81AC",
+                background_color="#ECEFF4",
+                text_color="#2E3440",
+                selection_color="#81A1C1",
+                icon_color_mode="tinted",
+            ),
+        ),
+        ThemePreset(
+            id="mint_breeze",
+            label="Mint Breeze",
+            appearance="light",
+            config=ThemeConfig(
+                key_color="#059669",
+                background_color="#EEF5F1",
+                text_color="#1B2E26",
+                selection_color="#10B981",
+                icon_color_mode="tinted",
+            ),
+        ),
+        ThemePreset(
+            id="warm_paper",
+            label="Warm Paper",
+            appearance="light",
+            config=ThemeConfig(
+                key_color="#D97706",
+                background_color="#F7F2E8",
+                text_color="#332B24",
+                selection_color="#F59E0B",
+                icon_color_mode="tinted",
+            ),
+        ),
+        ThemePreset(
+            id="lavender_mist",
+            label="Lavender Mist",
+            appearance="light",
+            config=ThemeConfig(
+                key_color="#7C3AED",
+                background_color="#F4F2FA",
+                text_color="#26213A",
+                selection_color="#8B5CF6",
+                icon_color_mode="tinted",
+            ),
+        ),
+        ThemePreset(
+            id="rose_blossom",
+            label="Rose Blossom",
+            appearance="light",
+            config=ThemeConfig(
+                key_color="#E11D48",
+                background_color="#FAF2F4",
+                text_color="#341F26",
+                selection_color="#F43F5E",
+                icon_color_mode="tinted",
+            ),
+        ),
     )
 }
 
 
-def list_theme_presets() -> list[ThemePreset]:
-    """Return all 12 built-in dark theme presets in display order."""
-    return list(THEME_PRESETS.values())
+def list_theme_presets(*, appearance: ThemeAppearance | None = None) -> list[ThemePreset]:
+    """Return built-in theme presets (all 18 by default, or filtered by 'dark'/'light')."""
+    if appearance is None:
+        return list(THEME_PRESETS.values())
+    return [preset for preset in THEME_PRESETS.values() if preset.appearance == appearance]
 
 
 def get_theme_preset(name_or_id: str) -> ThemeConfig:
-    """Look up a built-in ThemePreset by id (e.g. ``'nordic_slate'``) or display label."""
+    """Look up a built-in ThemePreset by id (e.g. ``'nordic_slate'``, ``'daylight_blue'``) or label."""
     key = name_or_id.strip().lower().replace(" ", "_").replace("-", "_")
     if key in THEME_PRESETS:
         return THEME_PRESETS[key].config
@@ -355,6 +450,50 @@ def get_theme_preset(name_or_id: str) -> ThemeConfig:
             return preset.config
     available = ", ".join(THEME_PRESETS.keys())
     raise KeyError(f"Unknown theme preset {name_or_id!r}. Available presets: {available}")
+
+
+def generate_random_theme_config(
+    *,
+    appearance: Literal["dark", "light", "auto"] = "dark",
+    rng: random.Random | None = None,
+    recolor_app_icon: bool = True,
+) -> ThemeConfig:
+    """Generate a harmonious, high-contrast dark or light ThemeConfig using HSL color theory."""
+    r = rng or random.Random()
+    resolved_appearance = r.choice(("dark", "light")) if appearance == "auto" else appearance
+
+    key_h = r.uniform(0.0, 1.0)
+    sel_shift = r.choice((-0.07, -0.04, 0.0, 0.04, 0.07))
+    sel_h = (key_h + sel_shift) % 1.0
+    bg_h = (key_h + r.uniform(-0.04, 0.04)) % 1.0
+
+    if resolved_appearance == "dark":
+        bg = QColor.fromHslF(bg_h, r.uniform(0.08, 0.24), r.uniform(0.10, 0.16))
+        text = QColor.fromHslF(bg_h, r.uniform(0.06, 0.20), r.uniform(0.90, 0.95))
+        key = QColor.fromHslF(key_h, r.uniform(0.62, 0.88), r.uniform(0.54, 0.65))
+        sel = QColor.fromHslF(sel_h, r.uniform(0.50, 0.78), r.uniform(0.42, 0.54))
+    elif resolved_appearance == "light":
+        bg = QColor.fromHslF(bg_h, r.uniform(0.10, 0.28), r.uniform(0.94, 0.97))
+        text = QColor.fromHslF(bg_h, r.uniform(0.14, 0.28), r.uniform(0.14, 0.21))
+        key = QColor.fromHslF(key_h, r.uniform(0.62, 0.84), r.uniform(0.40, 0.50))
+        sel = QColor.fromHslF(sel_h, r.uniform(0.54, 0.76), r.uniform(0.48, 0.58))
+    else:
+        raise ValueError(f"Unsupported appearance: {appearance!r} (expected 'dark', 'light', or 'auto')")
+
+    # Double-check legibility guarantees
+    if resolved_appearance == "dark" and relative_luminance(bg) >= 0.35:
+        bg = QColor("#1E1F22")
+    elif resolved_appearance == "light" and relative_luminance(bg) < 0.35:
+        bg = QColor("#F3F4F6")
+
+    return ThemeConfig(
+        key_color=key.name(),
+        background_color=bg.name(),
+        text_color=text.name(),
+        selection_color=sel.name(),
+        icon_color_mode="tinted",
+        recolor_app_icon=recolor_app_icon,
+    )
 
 
 def _register_svg_zips_arg(svg_zips: SvgZipRegistration | None) -> None:
@@ -520,6 +659,7 @@ class ThemeManager(QObject):
         presets: Sequence[tuple[str, str]] | None = None,
         preview_app_icon_svg: SvgSource | None = None,
         show_theme_presets: bool = True,
+        show_randomize: bool = True,
         show_presets: bool = True,
         show_color_fields: bool = True,
         show_icon_mode: bool = True,
@@ -541,6 +681,7 @@ class ThemeManager(QObject):
             presets=tuple(presets) if presets is not None else DEFAULT_KEY_COLOR_PRESETS,
             preview_app_icon_svg=preview_app_icon_svg,
             show_theme_presets=show_theme_presets,
+            show_randomize=show_randomize,
             show_presets=show_presets,
             show_color_fields=show_color_fields,
             show_icon_mode=show_icon_mode,

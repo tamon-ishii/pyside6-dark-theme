@@ -1,14 +1,14 @@
 # pyside6-dark-theme
 
-`QPalette` ベースの PySide6 用ダークテーマ、12 種のプリセットテーマ＆カスタム配色（キーカラー・背景色・フォント色・選択色）をリアルタイムプレビューできる設定ダイアログ、および実行時に色変更できる `QIcon` 互換の SVG ピクトグラムアイコンライブラリです。
+`QPalette` ベースの PySide6 用 **ダーク＆ライトテーマ（計 18 プリセット）**、キーカラー・背景色・フォント色・選択色のカスタマイズ＆おまかせ配色をリアルタイムプレビューできる設定ダイアログ、および実行時に色変更できる `QIcon` 互換の SVG ピクトグラムアイコンライブラリです。
 
 ## スクリーンショット
 
-### 設定ダイアログ（12 テーマプリセット & ローカルリアルタイムプレビュー）
+### 設定ダイアログ（Dark / Light 18 テーマ & おまかせ配色 & ローカルリアルタイムプレビュー）
 
 ![設定ダイアログのローカルプレビュー](docs/images/settings_preview.png)
 
-### 代表的な 6 テーマ
+### 代表的なダークテーマ（6 種）
 
 | Midnight Blue (`midnight_blue`) | Nordic Slate (`nordic_slate`) |
 | :---: | :---: |
@@ -22,37 +22,53 @@
 | :---: | :---: |
 | ![Warm Espresso](docs/images/theme_warm_espresso.png) | ![Dracula Plum](docs/images/theme_dracula_plum.png) |
 
-<details>
-<summary>組み込み 12 テーマ一覧</summary>
+### 代表的なライトテーマ（4 種）
 
-| Preset ID | 表示名 | Background | Font | Key | Selection |
-| --- | --- | --- | --- | --- | --- |
-| `midnight_blue` | Midnight Blue | `#1E1F22` | `#E8EAED` | `#3B82F6` | `#2563EB` |
-| `nordic_slate` | Nordic Slate | `#242933` | `#ECEFF4` | `#88C0D0` | `#5E81AC` |
-| `tokyo_violet` | Tokyo Violet | `#1A1B26` | `#C0CAF5` | `#A855F7` | `#7C3AED` |
-| `forest_emerald` | Forest Emerald | `#16201C` | `#E6F2EC` | `#10B981` | `#059669` |
-| `warm_espresso` | Warm Espresso | `#231F1D` | `#F2E9DF` | `#F59E0B` | `#D97706` |
-| `crimson_obsidian` | Crimson Obsidian | `#141417` | `#F1F2F6` | `#F43F5E` | `#E11D48` |
-| `deep_ocean` | Deep Ocean | `#0F172A` | `#E2E8F0` | `#06B6D4` | `#0284C7` |
-| `dracula_plum` | Dracula Plum | `#21222C` | `#F8F8F2` | `#FF79C6` | `#BD93F9` |
-| `sunset_terracotta` | Sunset Terracotta | `#221B1A` | `#F5EAE6` | `#FB923C` | `#EA580C` |
-| `monokai_olive` | Monokai Olive | `#1E1F1C` | `#F8F8F2` | `#A6E22E` | `#4D7C0F` |
-| `graphite_mono` | Graphite Mono | `#1C1C1E` | `#EAEAEA` | `#9CA3AF` | `#52525B` |
-| `cyber_teal` | Cyber Teal | `#11181C` | `#E3F2F7` | `#14B8A6` | `#0F766E` |
+| Daylight Blue (`daylight_blue`) | Nord Snow (`nord_snow`) |
+| :---: | :---: |
+| ![Daylight Blue](docs/images/theme_daylight_blue.png) | ![Nord Snow](docs/images/theme_nord_snow.png) |
+
+| Warm Paper (`warm_paper`) | Lavender Mist (`lavender_mist`) |
+| :---: | :---: |
+| ![Warm Paper](docs/images/theme_warm_paper.png) | ![Lavender Mist](docs/images/theme_lavender_mist.png) |
+
+<details>
+<summary>組み込み 18 テーマ一覧（Dark 12 種 + Light 6 種）</summary>
+
+| Preset ID | 種別 | 表示名 | Background | Font | Key | Selection |
+| --- | --- | --- | --- | --- | --- | --- |
+| `midnight_blue` | Dark | Midnight Blue | `#1E1F22` | `#E8EAED` | `#3B82F6` | `#2563EB` |
+| `nordic_slate` | Dark | Nordic Slate | `#242933` | `#ECEFF4` | `#88C0D0` | `#5E81AC` |
+| `tokyo_violet` | Dark | Tokyo Violet | `#1A1B26` | `#C0CAF5` | `#A855F7` | `#7C3AED` |
+| `forest_emerald` | Dark | Forest Emerald | `#16201C` | `#E6F2EC` | `#10B981` | `#059669` |
+| `warm_espresso` | Dark | Warm Espresso | `#231F1D` | `#F2E9DF` | `#F59E0B` | `#D97706` |
+| `crimson_obsidian` | Dark | Crimson Obsidian | `#141417` | `#F1F2F6` | `#F43F5E` | `#E11D48` |
+| `deep_ocean` | Dark | Deep Ocean | `#0F172A` | `#E2E8F0` | `#06B6D4` | `#0284C7` |
+| `dracula_plum` | Dark | Dracula Plum | `#21222C` | `#F8F8F2` | `#FF79C6` | `#BD93F9` |
+| `sunset_terracotta` | Dark | Sunset Terracotta | `#221B1A` | `#F5EAE6` | `#FB923C` | `#EA580C` |
+| `monokai_olive` | Dark | Monokai Olive | `#1E1F1C` | `#F8F8F2` | `#A6E22E` | `#4D7C0F` |
+| `graphite_mono` | Dark | Graphite Mono | `#1C1C1E` | `#EAEAEA` | `#9CA3AF` | `#52525B` |
+| `cyber_teal` | Dark | Cyber Teal | `#11181C` | `#E3F2F7` | `#14B8A6` | `#0F766E` |
+| `daylight_blue` | Light | Daylight Blue | `#F3F4F6` | `#1F2937` | `#2563EB` | `#3B82F6` |
+| `nord_snow` | Light | Nord Snow | `#ECEFF4` | `#2E3440` | `#5E81AC` | `#81A1C1` |
+| `mint_breeze` | Light | Mint Breeze | `#EEF5F1` | `#1B2E26` | `#059669` | `#10B981` |
+| `warm_paper` | Light | Warm Paper | `#F7F2E8` | `#332B24` | `#D97706` | `#F59E0B` |
+| `lavender_mist` | Light | Lavender Mist | `#F4F2FA` | `#26213A` | `#7C3AED` | `#8B5CF6` |
+| `rose_blossom` | Light | Rose Blossom | `#FAF2F4` | `#341F26` | `#E11D48` | `#F43F5E` |
 
 </details>
 
 ## 主な機能
 
-- **ダークテーマ (`dark_theme.py`, `color_utils.py`)**
-  - 既存の `QPalette` を取得し、`Active` / `Inactive` / `Disabled` の各 `ColorGroup` と全 `ColorRole` を書き換えます。
+- **ダーク＆ライトテーマ (`dark_theme.py`, `color_utils.py`)**
+  - 既存の `QPalette` を取得し、`Active` / `Inactive` / `Disabled` の各 `ColorGroup` と全 `ColorRole` を書き換えます（背景輝度に応じて `Qt.ColorScheme.Dark` / `Light` も自動設定）。
   - 背景色・フォント色・キーカラー・選択色から、入力欄・ボタン・枠線・無効文字・選択テキスト（白/黒自動判定）を自動で調和させて生成します。
-- **12 テーマプリセット & アプリ標準の初期化・辞書保存 (`theme_manager.py`)**
+- **18 テーマプリセット（Dark 12 + Light 6）& アプリ標準の初期化・辞書保存 (`theme_manager.py`)**
   - `init_theme(app, default_preset="nordic_slate", ...)` や `default_background_color` / `default_text_color` / `default_key_color` / `default_selection_color` でアプリ固有の標準テーマを初期化できます。
-  - `manager.apply_preset("tokyo_violet")` で 1 行切替、`manager.to_dict()` / `manager.load_dict(data)` で JSON / YAML / TOML などの設定ファイルへ簡単に保存・復元できます（`QSettings` にも対応）。
+  - `manager.apply_preset("warm_paper")` で 1 行切替、`generate_random_theme_config(appearance="dark" | "light")` で調和の取れたおまかせ配色を生成、`manager.to_dict()` / `manager.load_dict(data)` で JSON / YAML / TOML などの設定ファイルへ簡単に保存・復元できます（`QSettings` にも対応）。
 - **オプションのカラー設定ダイアログ (`settings_dialog.py`)**
-  - `open_color_settings_dialog(manager, parent=...)` で 1 行呼び出し可能。12 テーマプリセットやキーカラー・背景色・フォント色・選択色・アイコンモードをダイアログ内のローカルプレビューでリアルタイム確認でき、`Apply` / `OK` 確定時のみアプリ全体へ反映されます。
-  - `show_theme_presets`, `show_presets`, `show_color_fields`, `show_icon_mode`, `show_app_icon_option`, `show_preview` で表示項目を自由にカスタマイズできます。
+  - `open_color_settings_dialog(manager, parent=...)` で 1 行呼び出し可能。Dark / Light タブ付きの 18 テーマプリセット、**Randomize Dark / Randomize Light（おまかせ配色）**、キーカラー・背景色・フォント色・選択色・アイコンモードをダイアログ内のローカルプレビューでリアルタイム確認でき、`Apply` / `OK` 確定時のみアプリ全体へ反映されます。
+  - `show_theme_presets`, `show_randomize`, `show_presets`, `show_color_fields`, `show_icon_mode`, `show_app_icon_option`, `show_preview` で表示項目を自由にカスタマイズできます。
 - **実行時に色変更できる SVG ピクトグラムアイコン (`svg_icon.py`)**
   - `QIcon` サブクラスとしてそのまま利用でき、`bind()` / `bind_tab()` / `bind_callback()` でテーマ変更時に UI へ自動反映できます。
   - **色の優先順位**：個別指定色（`color=...` / `set_color(...)`） > 共有アイコンテーマカラー（`neutral` / `tinted` / `key_color` / `custom`）。
@@ -80,6 +96,7 @@ import sys
 from PySide6.QtWidgets import QApplication, QMainWindow, QPushButton
 from pyside6_dark_theme import (
     SvgPictogramIcon,
+    generate_random_theme_config,
     init_theme,
     open_color_settings_dialog,
 )
@@ -92,7 +109,7 @@ saved_dict = json.loads(config_path.read_text(encoding="utf-8")) if config_path.
 
 manager = init_theme(
     app,
-    default_preset="nordic_slate",        # 12 テーマからアプリ標準を指定（個別色上書きも可）
+    default_preset="nordic_slate",        # 18 テーマ（Dark/Light）からアプリ標準を指定
     # default_background_color="#1A1B26",
     # default_text_color="#E8EAED",
     # default_key_color="#10B981",
@@ -115,6 +132,7 @@ def on_open_settings() -> None:
         manager,
         parent=window,
         show_theme_presets=True,
+        show_randomize=True,
         show_color_fields=True,
     )
     if updated_dict is not None:
@@ -122,9 +140,10 @@ def on_open_settings() -> None:
 
 btn_settings.clicked.connect(on_open_settings)
 
-# 実行時にプリセット切替・辞書ロード・アプリ標準へリセット
-# manager.apply_preset("tokyo_violet")
-# manager.load_dict({"background_color": "#16201C", "key_color": "#10B981"})
+# 実行時にプリセット切替・おまかせ配色・辞書ロード・アプリ標準へリセット
+# manager.apply_preset("warm_paper")
+# manager.apply(generate_random_theme_config(appearance="dark"))
+# manager.load_dict({"background_color": "#F3F4F6", "text_color": "#1F2937", "key_color": "#2563EB"})
 # manager.reset_to_defaults()
 
 # color を個別指定したアイコンは、テーマカラーを変えても個別色が優先される
@@ -166,10 +185,10 @@ manager.export_app_icon_ico("dist/app.ico")
 ### 3. 低レベル API（パレット書き換え・アイコン単体利用）
 
 ```python
-from pyside6_dark_theme import DarkThemeColors, SvgPictogramIcon, apply_dark_theme
+from pyside6_dark_theme import DarkThemeColors, SvgPictogramIcon, apply_theme
 
 # パレット書き換えのみ行う場合
-palette = apply_dark_theme(app, DarkThemeColors(highlight="#10B981", icon="#CBD5E1"))
+palette = apply_theme(app, DarkThemeColors(highlight="#10B981", icon="#CBD5E1"))
 
 # 共有アイコンテーマカラーを直接変更
 SvgPictogramIcon.set_theme_color("#38BDF8")

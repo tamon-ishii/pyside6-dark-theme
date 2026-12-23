@@ -206,9 +206,9 @@ class DemoWindow(QMainWindow):
 
         input_row = QHBoxLayout()
         line_edit = QLineEdit(self)
-        line_edit.setPlaceholderText("Placeholder text in dark QPalette...")
+        line_edit.setPlaceholderText("Placeholder text in QPalette...")
         combo = QComboBox(self)
-        combo.addItems(["Fusion Dark", "Key Color Accent", "Zero Custom Paint"])
+        combo.addItems(["Fusion QPalette", "Key Color Accent", "Dark & Light Themes"])
         spin = QSpinBox(self)
         spin.setValue(42)
         input_row.addWidget(line_edit, 2)
