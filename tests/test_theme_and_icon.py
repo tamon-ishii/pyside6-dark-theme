@@ -20,6 +20,7 @@ from PySide6.QtWidgets import QApplication, QListWidgetItem, QPushButton, QTabWi
 from pyside6_dark_theme import (
     DarkThemeColors,
     SvgPictogramIcon,
+    THEME_PRESETS,
     ThemeConfig,
     ThemeManager,
     ThemeSettingsDialog,
@@ -33,8 +34,10 @@ from pyside6_dark_theme import (
     export_icon_to_ico,
     export_used_icons,
     export_used_svgs_to_zip,
+    get_theme_preset,
     init_theme,
     list_registered_svg_zips,
+    list_theme_presets,
     list_used_svgs,
     open_color_settings_dialog,
     register_svg_zip,
@@ -366,6 +369,9 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
             self.app,
             config_dict={
                 "key_color": "#F97316",
+                "background_color": "#1A1B26",
+                "text_color": "#C0CAF5",
+                "selection_color": "#7C3AED",
                 "icon_color_mode": "custom",
                 "custom_icon_color": "#38BDF8",
                 "recolor_app_icon": False,
@@ -382,6 +388,9 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
             reloaded_dict,
             {
                 "key_color": "#f97316",
+                "background_color": "#1a1b26",
+                "text_color": "#c0caf5",
+                "selection_color": "#7c3aed",
                 "icon_color_mode": "custom",
                 "custom_icon_color": "#38bdf8",
                 "recolor_app_icon": False,
@@ -393,13 +402,24 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
         manager.load_dict(
             {
                 "key_color": "#10B981",
+                "background_color": "#16201C",
+                "text_color": "#E6F2EC",
+                "selection_color": "#059669",
                 "icon_color_mode": "key_color",
                 "recolor_app_icon": True,
             }
         )
         self.assertEqual(
+            self.app.palette().color(QPalette.ColorGroup.Active, QPalette.ColorRole.Window),
+            QColor("#16201C"),
+        )
+        self.assertEqual(
+            self.app.palette().color(QPalette.ColorGroup.Active, QPalette.ColorRole.WindowText),
+            QColor("#E6F2EC"),
+        )
+        self.assertEqual(
             self.app.palette().color(QPalette.ColorGroup.Active, QPalette.ColorRole.Highlight),
-            QColor("#10B981"),
+            QColor("#059669"),
         )
         self.assertEqual(icon.color, QColor("#10B981"))
 
@@ -407,6 +427,9 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
         safe_cfg = manager.load_dict(
             {
                 "key_color": "not-a-color",
+                "background_color": "bad",
+                "text_color": "bad",
+                "selection_color": "",
                 "icon_color_mode": "invalid_mode",
                 "custom_icon_color": "",
                 "recolor_app_icon": "false",
@@ -415,9 +438,74 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
             apply=False,
         )
         self.assertEqual(safe_cfg.key_color, "#3b82f6")
+        self.assertEqual(safe_cfg.background_color, "#1e1f22")
+        self.assertEqual(safe_cfg.text_color, "#e8eaed")
+        self.assertIsNone(safe_cfg.selection_color)
         self.assertEqual(safe_cfg.icon_color_mode, "tinted")
         self.assertIsNone(safe_cfg.custom_icon_color)
         self.assertFalse(safe_cfg.recolor_app_icon)
+
+    def test_twelve_theme_presets_and_bg_text_selection_customization(self) -> None:
+        presets = list_theme_presets()
+        self.assertEqual(len(presets), 12)
+        self.assertEqual(len(THEME_PRESETS), 12)
+
+        # Initialize app using a named preset as the application's standard default
+        manager = init_theme(self.app, default_preset="nordic_slate")
+        nordic = get_theme_preset("nordic_slate")
+        self.assertEqual(manager.default_config, nordic)
+        self.assertEqual(
+            self.app.palette().color(QPalette.ColorGroup.Active, QPalette.ColorRole.Window),
+            QColor("#242933"),
+        )
+        self.assertEqual(
+            self.app.palette().color(QPalette.ColorGroup.Active, QPalette.ColorRole.WindowText),
+            QColor("#ECEFF4"),
+        )
+        self.assertEqual(
+            self.app.palette().color(QPalette.ColorGroup.Active, QPalette.ColorRole.Highlight),
+            QColor("#5E81AC"),
+        )
+
+        # Every built-in preset must apply cleanly with valid colors
+        for preset in presets:
+            pal = manager.apply_preset(preset.id)
+            self.assertEqual(
+                pal.color(QPalette.ColorGroup.Active, QPalette.ColorRole.Window),
+                QColor(preset.config.background_color),
+            )
+            self.assertEqual(
+                pal.color(QPalette.ColorGroup.Active, QPalette.ColorRole.WindowText),
+                QColor(preset.config.text_color),
+            )
+
+        # Verify distinct selection_color vs key_color in Dracula Plum
+        manager.apply_preset("dracula_plum")
+        self.assertEqual(
+            self.app.palette().color(QPalette.ColorGroup.Active, QPalette.ColorRole.Highlight),
+            QColor("#BD93F9"),
+        )
+        accent_role = getattr(QPalette.ColorRole, "Accent", None)
+        if accent_role is not None:
+            self.assertEqual(
+                self.app.palette().color(QPalette.ColorGroup.Active, accent_role),
+                QColor("#FF79C6"),
+            )
+
+        # Dialog preset click & local preview reflect background/text/selection without mutating live app
+        dlg = ThemeSettingsDialog(manager, debounce_ms=0)
+        warm = get_theme_preset("warm_espresso")
+        dlg._apply_theme_preset_draft(warm)
+        self.assertEqual(
+            dlg._preview_group.palette().color(QPalette.ColorGroup.Active, QPalette.ColorRole.Window),
+            QColor("#231F1D"),
+        )
+        # Live app is still Dracula Plum until applied
+        self.assertEqual(manager.config.background_color, "#21222c")
+
+        # Unknown preset raises KeyError
+        with self.assertRaises(KeyError):
+            get_theme_preset("nonexistent_theme")
 
     def test_optional_color_settings_dialog_options_and_helper(self) -> None:
         manager = ThemeManager(
@@ -429,13 +517,18 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
         compact = ThemeSettingsDialog(
             manager,
             title="Compact Color Picker",
+            show_theme_presets=False,
             show_presets=False,
+            show_color_fields=False,
             show_icon_mode=False,
             show_app_icon_option=False,
             show_preview=False,
         )
         self.assertEqual(compact.windowTitle(), "Compact Color Picker")
+        self.assertTrue(compact._theme_presets_group.isHidden())
         self.assertTrue(compact._presets_widget.isHidden())
+        self.assertTrue(compact._surface_fields_widget.isHidden())
+        self.assertTrue(compact._selection_fields_widget.isHidden())
         self.assertTrue(compact._icon_mode_combo.isHidden())
         self.assertTrue(compact._app_icon_check.isHidden())
         self.assertTrue(compact._preview_group.isHidden())

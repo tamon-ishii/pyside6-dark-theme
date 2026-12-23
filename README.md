@@ -1,39 +1,64 @@
 # pyside6-dark-theme
 
-`QPalette` ベースの PySide6 用ダークテーマ、キーカラー連動＆リアルタイムプレビュー付き設定ダイアログ、および実行時に色変更できる `QIcon` 互換の SVG ピクトグラムアイコンライブラリです。
+`QPalette` ベースの PySide6 用ダークテーマ、12 種のプリセットテーマ＆カスタム配色（キーカラー・背景色・フォント色・選択色）をリアルタイムプレビューできる設定ダイアログ、および実行時に色変更できる `QIcon` 互換の SVG ピクトグラムアイコンライブラリです。
 
 ## スクリーンショット
 
-### 1. 標準ダークテーマ（Blue キーカラー / Tinted アイコンモード）
+### 設定ダイアログ（12 テーマプリセット & ローカルリアルタイムプレビュー）
 
-![標準ダークテーマ画面](docs/images/demo_default.png)
+![設定ダイアログのローカルプレビュー](docs/images/settings_preview.png)
 
-### 2. カラー設定ダイアログ（ローカルリアルタイムプレビュー）
+### 代表的な 6 テーマ
 
-![カラー設定ダイアログのローカルプレビュー](docs/images/settings_preview.png)
+| Midnight Blue (`midnight_blue`) | Nordic Slate (`nordic_slate`) |
+| :---: | :---: |
+| ![Midnight Blue](docs/images/theme_midnight_blue.png) | ![Nordic Slate](docs/images/theme_nordic_slate.png) |
 
-### 3. キーカラー適用後（Emerald 適用 / 個別色指定の Delete アイコンは維持）
+| Tokyo Violet (`tokyo_violet`) | Forest Emerald (`forest_emerald`) |
+| :---: | :---: |
+| ![Tokyo Violet](docs/images/theme_tokyo_violet.png) | ![Forest Emerald](docs/images/theme_forest_emerald.png) |
 
-![Emerald キーカラー適用後](docs/images/demo_applied.png)
+| Warm Espresso (`warm_espresso`) | Dracula Plum (`dracula_plum`) |
+| :---: | :---: |
+| ![Warm Espresso](docs/images/theme_warm_espresso.png) | ![Dracula Plum](docs/images/theme_dracula_plum.png) |
+
+<details>
+<summary>組み込み 12 テーマ一覧</summary>
+
+| Preset ID | 表示名 | Background | Font | Key | Selection |
+| --- | --- | --- | --- | --- | --- |
+| `midnight_blue` | Midnight Blue | `#1E1F22` | `#E8EAED` | `#3B82F6` | `#2563EB` |
+| `nordic_slate` | Nordic Slate | `#242933` | `#ECEFF4` | `#88C0D0` | `#5E81AC` |
+| `tokyo_violet` | Tokyo Violet | `#1A1B26` | `#C0CAF5` | `#A855F7` | `#7C3AED` |
+| `forest_emerald` | Forest Emerald | `#16201C` | `#E6F2EC` | `#10B981` | `#059669` |
+| `warm_espresso` | Warm Espresso | `#231F1D` | `#F2E9DF` | `#F59E0B` | `#D97706` |
+| `crimson_obsidian` | Crimson Obsidian | `#141417` | `#F1F2F6` | `#F43F5E` | `#E11D48` |
+| `deep_ocean` | Deep Ocean | `#0F172A` | `#E2E8F0` | `#06B6D4` | `#0284C7` |
+| `dracula_plum` | Dracula Plum | `#21222C` | `#F8F8F2` | `#FF79C6` | `#BD93F9` |
+| `sunset_terracotta` | Sunset Terracotta | `#221B1A` | `#F5EAE6` | `#FB923C` | `#EA580C` |
+| `monokai_olive` | Monokai Olive | `#1E1F1C` | `#F8F8F2` | `#A6E22E` | `#4D7C0F` |
+| `graphite_mono` | Graphite Mono | `#1C1C1E` | `#EAEAEA` | `#9CA3AF` | `#52525B` |
+| `cyber_teal` | Cyber Teal | `#11181C` | `#E3F2F7` | `#14B8A6` | `#0F766E` |
+
+</details>
 
 ## 主な機能
 
-- **ダークテーマ (`dark_theme.py`)**
-  - 既存の `QPalette` を取得し、`Active` / `Inactive` / `Disabled` の各 `ColorGroup` と全 `ColorRole` をダーク配色へ書き換えます。
-- **キーカラー管理 & アプリ標準の初期化 (`theme_manager.py`)**
-  - `init_theme(app, default_key_color=..., default_icon_color_mode=...)` でアプリ固有の標準キーカラー・アイコンモードを設定できます。
-  - 保存設定をロードしないとき（`config_dict=None` 等）はそのデフォルトがアプリの標準として適用され、設定リセット時もアプリ標準へ戻ります。
-  - `manager.to_dict()` / `manager.load_dict(data)` で JSON / YAML / TOML などの設定ファイルへ簡単に保存・復元できます（`QSettings` にも対応）。
-  - 単一のキーカラーから WCAG 輝度基準で `Highlight` / `HighlightedText`（白・黒自動判定） / `Link` / `Accent` / アイコンテーマカラーを自動生成します。
+- **ダークテーマ (`dark_theme.py`, `color_utils.py`)**
+  - 既存の `QPalette` を取得し、`Active` / `Inactive` / `Disabled` の各 `ColorGroup` と全 `ColorRole` を書き換えます。
+  - 背景色・フォント色・キーカラー・選択色から、入力欄・ボタン・枠線・無効文字・選択テキスト（白/黒自動判定）を自動で調和させて生成します。
+- **12 テーマプリセット & アプリ標準の初期化・辞書保存 (`theme_manager.py`)**
+  - `init_theme(app, default_preset="nordic_slate", ...)` や `default_background_color` / `default_text_color` / `default_key_color` / `default_selection_color` でアプリ固有の標準テーマを初期化できます。
+  - `manager.apply_preset("tokyo_violet")` で 1 行切替、`manager.to_dict()` / `manager.load_dict(data)` で JSON / YAML / TOML などの設定ファイルへ簡単に保存・復元できます（`QSettings` にも対応）。
 - **オプションのカラー設定ダイアログ (`settings_dialog.py`)**
-  - `open_color_settings_dialog(manager, parent=...)` で 1 行呼び出し可能。ダイアログ内のローカルプレビュー領域でキーカラー・アイコン・2 層アプリアイコンをリアルタイム確認でき、`Apply` / `OK` 確定時のみアプリ全体へ反映されます。
-  - `show_presets`, `show_icon_mode`, `show_app_icon_option`, `show_preview` で表示項目をカスタマイズできます。
+  - `open_color_settings_dialog(manager, parent=...)` で 1 行呼び出し可能。12 テーマプリセットやキーカラー・背景色・フォント色・選択色・アイコンモードをダイアログ内のローカルプレビューでリアルタイム確認でき、`Apply` / `OK` 確定時のみアプリ全体へ反映されます。
+  - `show_theme_presets`, `show_presets`, `show_color_fields`, `show_icon_mode`, `show_app_icon_option`, `show_preview` で表示項目を自由にカスタマイズできます。
 - **実行時に色変更できる SVG ピクトグラムアイコン (`svg_icon.py`)**
   - `QIcon` サブクラスとしてそのまま利用でき、`bind()` / `bind_tab()` / `bind_callback()` でテーマ変更時に UI へ自動反映できます。
   - **色の優先順位**：個別指定色（`color=...` / `set_color(...)`） > 共有アイコンテーマカラー（`neutral` / `tinted` / `key_color` / `custom`）。
   - `create_app_badge_icon()` で、キーカラーの角丸バッジ背景＋輝度自動判定ピクトグラムの 2 層アプリアイコンを生成できます。
 - **ZIP アーカイブからの SVG ロード (`zip://...` 記法) & icon / ZIP エクスポート (`svg_bundle.py`)**
-  - `register_svg_zip("icons.zip")`（エイリアス登録や `init_theme(..., svg_zips=...)` にも対応）で外部 ZIP を登録し、`zip://settings.svg` / `zip://ui/logo.svg` 記法で SVG を直接ロードできます（Qt リソース `:/...` やローカルファイルと混在可能）。
+  - `register_svg_zip("icons.zip")`（エイリアス登録や `init_theme(..., svg_zips=...)` にも対応）で外部 ZIP を登録し、`zip://settings.svg` / `zip://brand/logo.svg` 記法で SVG を直接ロードできます（Qt リソース `:/...` やローカルファイルと混在可能）。
   - アプリ内で使用した SVG は自動追跡され、`export_used_svgs_to_zip()` でそのまま再ロード可能な ZIP へ、`export_used_icons()` / `icon.export_ico()` / `manager.export_app_icon_ico()` でマルチサイズ `.ico` / `.png` / `.svg` へ書き出せます。
 
 ## インストール
@@ -46,7 +71,7 @@ pip install -e .
 
 ## 使い方
 
-### 1. アプリ標準の初期化・辞書での保存/ロード・設定ダイアログ
+### 1. アプリ標準の初期化・プリセット切替・辞書での保存/ロード・設定ダイアログ
 
 ```python
 import json
@@ -67,9 +92,11 @@ saved_dict = json.loads(config_path.read_text(encoding="utf-8")) if config_path.
 
 manager = init_theme(
     app,
-    default_key_color="#10B981",          # アプリ標準のキーカラー
-    default_icon_color_mode="tinted",     # アプリ標準のアイコン連動モード
-    default_recolor_app_icon=True,
+    default_preset="nordic_slate",        # 12 テーマからアプリ標準を指定（個別色上書きも可）
+    # default_background_color="#1A1B26",
+    # default_text_color="#E8EAED",
+    # default_key_color="#10B981",
+    # default_selection_color="#059669",
     config_dict=saved_dict,               # 保存済み辞書があればロード（欠損キーはアプリ標準で補完）
     svg_zips="assets/icons.zip",          # 外部 SVG ZIP を登録（リストや {alias: path} 辞書も可）
     app_icon_svg="zip://app_logo.svg",    # 登録済み ZIP からアプリアイコンもロード可能
@@ -87,15 +114,17 @@ def on_open_settings() -> None:
     updated_dict = open_color_settings_dialog(
         manager,
         parent=window,
-        show_app_icon_option=True,
+        show_theme_presets=True,
+        show_color_fields=True,
     )
     if updated_dict is not None:
         config_path.write_text(json.dumps(updated_dict, indent=2), encoding="utf-8")
 
 btn_settings.clicked.connect(on_open_settings)
 
-# 実行時に任意の辞書をロードして反映 / アプリ標準へリセット
-# manager.load_dict({"key_color": "#38BDF8", "icon_color_mode": "key_color"})
+# 実行時にプリセット切替・辞書ロード・アプリ標準へリセット
+# manager.apply_preset("tokyo_violet")
+# manager.load_dict({"background_color": "#16201C", "key_color": "#10B981"})
 # manager.reset_to_defaults()
 
 # color を個別指定したアイコンは、テーマカラーを変えても個別色が優先される

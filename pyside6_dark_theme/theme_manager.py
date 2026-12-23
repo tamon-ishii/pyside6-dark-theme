@@ -1,9 +1,9 @@
-"""ThemeConfig, ThemeManager, and init_theme for key-color theming, dict serialization, and app icons."""
+"""ThemeConfig, 12 built-in ThemePresets, ThemeManager, and init_theme."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -39,20 +39,41 @@ def _parse_bool(value: Any, *, default: bool = True) -> bool:
     return bool(value)
 
 
+def _normalize_optional_color(raw: Any, fallback: str | None) -> str | None:
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    qc = QColor(text)
+    return qc.name() if qc.isValid() else fallback
+
+
 @dataclass(frozen=True)
 class ThemeConfig:
-    """Serializable theme settings driven by a user-selected key color."""
+    """Serializable theme settings (key, background, text, selection, and icon colors)."""
 
     key_color: str = "#3B82F6"
+    background_color: str = "#1E1F22"
+    text_color: str = "#E8EAED"
+    selection_color: str | None = None
     icon_color_mode: IconColorMode = "tinted"
     custom_icon_color: str | None = None
     recolor_app_icon: bool = True
 
     def __post_init__(self) -> None:
-        key_qc = QColor(self.key_color)
-        if not key_qc.isValid():
-            raise ValueError(f"Invalid key_color: {self.key_color!r}")
-        object.__setattr__(self, "key_color", key_qc.name())
+        for field_name in ("key_color", "background_color", "text_color"):
+            raw = getattr(self, field_name)
+            qc = QColor(raw)
+            if not qc.isValid():
+                raise ValueError(f"Invalid {field_name}: {raw!r}")
+            object.__setattr__(self, field_name, qc.name())
+
+        if self.selection_color is not None:
+            sel_qc = QColor(self.selection_color)
+            if not sel_qc.isValid():
+                raise ValueError(f"Invalid selection_color: {self.selection_color!r}")
+            object.__setattr__(self, "selection_color", sel_qc.name())
 
         if self.icon_color_mode not in VALID_ICON_COLOR_MODES:
             raise ValueError(f"Invalid icon_color_mode: {self.icon_color_mode!r}")
@@ -67,6 +88,11 @@ class ThemeConfig:
         """Export settings as a plain JSON/YAML/TOML-friendly dictionary."""
         return {
             "key_color": QColor(self.key_color).name(),
+            "background_color": QColor(self.background_color).name(),
+            "text_color": QColor(self.text_color).name(),
+            "selection_color": (
+                QColor(self.selection_color).name() if self.selection_color is not None else None
+            ),
             "icon_color_mode": self.icon_color_mode,
             "custom_icon_color": (
                 QColor(self.custom_icon_color).name() if self.custom_icon_color is not None else None
@@ -87,30 +113,29 @@ class ThemeConfig:
 
         fb = defaults or cls()
 
+        def _read_color(key: str, fallback: str) -> str:
+            raw = data.get(key, fallback)
+            return str(raw) if raw is not None and QColor(str(raw)).isValid() else fallback
+
+        key_color = _read_color("key_color", fb.key_color)
+        background_color = _read_color("background_color", fb.background_color)
+        text_color = _read_color("text_color", fb.text_color)
+
+        if "selection_color" in data:
+            selection_color = _normalize_optional_color(data.get("selection_color"), fb.selection_color)
+        else:
+            selection_color = fb.selection_color
+
         mode_raw = data.get("icon_color_mode", fb.icon_color_mode)
         mode: IconColorMode = mode_raw if mode_raw in VALID_ICON_COLOR_MODES else fb.icon_color_mode
 
-        key_raw = data.get("key_color", fb.key_color)
-        key_color = (
-            str(key_raw)
-            if key_raw is not None and QColor(str(key_raw)).isValid()
-            else fb.key_color
-        )
-
         if "custom_icon_color" in data:
-            custom_raw = data.get("custom_icon_color")
-            if custom_raw is None:
-                custom_color = None
-            else:
-                custom_str = str(custom_raw).strip()
-                if not custom_str:
-                    custom_color = None
-                elif QColor(custom_str).isValid():
-                    custom_color = custom_str
-                else:
-                    custom_color = fb.custom_icon_color
+            custom_icon_color = _normalize_optional_color(
+                data.get("custom_icon_color"),
+                fb.custom_icon_color,
+            )
         else:
-            custom_color = fb.custom_icon_color
+            custom_icon_color = fb.custom_icon_color
 
         recolor_app_icon = _parse_bool(
             data.get("recolor_app_icon", fb.recolor_app_icon),
@@ -119,8 +144,11 @@ class ThemeConfig:
 
         return cls(
             key_color=key_color,
+            background_color=background_color,
+            text_color=text_color,
+            selection_color=selection_color,
             icon_color_mode=mode,
-            custom_icon_color=custom_color,
+            custom_icon_color=custom_icon_color,
             recolor_app_icon=recolor_app_icon,
         )
 
@@ -129,6 +157,9 @@ class ThemeConfig:
         settings.beginGroup(group)
         try:
             settings.setValue("key_color", QColor(self.key_color).name())
+            settings.setValue("background_color", QColor(self.background_color).name())
+            settings.setValue("text_color", QColor(self.text_color).name())
+            settings.setValue("selection_color", self.selection_color or "")
             settings.setValue("icon_color_mode", self.icon_color_mode)
             settings.setValue("custom_icon_color", self.custom_icon_color or "")
             settings.setValue("recolor_app_icon", self.recolor_app_icon)
@@ -147,25 +178,183 @@ class ThemeConfig:
         fb = defaults or cls()
         settings.beginGroup(group)
         try:
-            has_key_color = settings.contains("key_color")
-            has_mode = settings.contains("icon_color_mode")
-            has_custom = settings.contains("custom_icon_color")
-            has_recolor = settings.contains("recolor_app_icon")
-
             data: dict[str, Any] = {}
-            if has_key_color:
-                data["key_color"] = settings.value("key_color")
-            if has_mode:
-                data["icon_color_mode"] = settings.value("icon_color_mode")
-            if has_custom:
-                custom_val = settings.value("custom_icon_color")
-                data["custom_icon_color"] = custom_val if custom_val else None
-            if has_recolor:
-                data["recolor_app_icon"] = settings.value("recolor_app_icon")
+            for key in ("key_color", "background_color", "text_color", "icon_color_mode", "recolor_app_icon"):
+                if settings.contains(key):
+                    data[key] = settings.value(key)
+            for opt_key in ("selection_color", "custom_icon_color"):
+                if settings.contains(opt_key):
+                    val = settings.value(opt_key)
+                    data[opt_key] = val if val else None
         finally:
             settings.endGroup()
 
         return cls.from_dict(data, defaults=fb)
+
+
+@dataclass(frozen=True)
+class ThemePreset:
+    """Named dark theme preset bundling background, text, key, and selection colors."""
+
+    id: str
+    label: str
+    config: ThemeConfig
+
+
+THEME_PRESETS: dict[str, ThemePreset] = {
+    preset.id: preset
+    for preset in (
+        ThemePreset(
+            id="midnight_blue",
+            label="Midnight Blue",
+            config=ThemeConfig(
+                key_color="#3B82F6",
+                background_color="#1E1F22",
+                text_color="#E8EAED",
+                selection_color="#2563EB",
+                icon_color_mode="tinted",
+            ),
+        ),
+        ThemePreset(
+            id="nordic_slate",
+            label="Nordic Slate",
+            config=ThemeConfig(
+                key_color="#88C0D0",
+                background_color="#242933",
+                text_color="#ECEFF4",
+                selection_color="#5E81AC",
+                icon_color_mode="tinted",
+            ),
+        ),
+        ThemePreset(
+            id="tokyo_violet",
+            label="Tokyo Violet",
+            config=ThemeConfig(
+                key_color="#A855F7",
+                background_color="#1A1B26",
+                text_color="#C0CAF5",
+                selection_color="#7C3AED",
+                icon_color_mode="tinted",
+            ),
+        ),
+        ThemePreset(
+            id="forest_emerald",
+            label="Forest Emerald",
+            config=ThemeConfig(
+                key_color="#10B981",
+                background_color="#16201C",
+                text_color="#E6F2EC",
+                selection_color="#059669",
+                icon_color_mode="tinted",
+            ),
+        ),
+        ThemePreset(
+            id="warm_espresso",
+            label="Warm Espresso",
+            config=ThemeConfig(
+                key_color="#F59E0B",
+                background_color="#231F1D",
+                text_color="#F2E9DF",
+                selection_color="#D97706",
+                icon_color_mode="tinted",
+            ),
+        ),
+        ThemePreset(
+            id="crimson_obsidian",
+            label="Crimson Obsidian",
+            config=ThemeConfig(
+                key_color="#F43F5E",
+                background_color="#141417",
+                text_color="#F1F2F6",
+                selection_color="#E11D48",
+                icon_color_mode="tinted",
+            ),
+        ),
+        ThemePreset(
+            id="deep_ocean",
+            label="Deep Ocean",
+            config=ThemeConfig(
+                key_color="#06B6D4",
+                background_color="#0F172A",
+                text_color="#E2E8F0",
+                selection_color="#0284C7",
+                icon_color_mode="tinted",
+            ),
+        ),
+        ThemePreset(
+            id="dracula_plum",
+            label="Dracula Plum",
+            config=ThemeConfig(
+                key_color="#FF79C6",
+                background_color="#21222C",
+                text_color="#F8F8F2",
+                selection_color="#BD93F9",
+                icon_color_mode="tinted",
+            ),
+        ),
+        ThemePreset(
+            id="sunset_terracotta",
+            label="Sunset Terracotta",
+            config=ThemeConfig(
+                key_color="#FB923C",
+                background_color="#221B1A",
+                text_color="#F5EAE6",
+                selection_color="#EA580C",
+                icon_color_mode="tinted",
+            ),
+        ),
+        ThemePreset(
+            id="monokai_olive",
+            label="Monokai Olive",
+            config=ThemeConfig(
+                key_color="#A6E22E",
+                background_color="#1E1F1C",
+                text_color="#F8F8F2",
+                selection_color="#4D7C0F",
+                icon_color_mode="tinted",
+            ),
+        ),
+        ThemePreset(
+            id="graphite_mono",
+            label="Graphite Mono",
+            config=ThemeConfig(
+                key_color="#9CA3AF",
+                background_color="#1C1C1E",
+                text_color="#EAEAEA",
+                selection_color="#52525B",
+                icon_color_mode="neutral",
+            ),
+        ),
+        ThemePreset(
+            id="cyber_teal",
+            label="Cyber Teal",
+            config=ThemeConfig(
+                key_color="#14B8A6",
+                background_color="#11181C",
+                text_color="#E3F2F7",
+                selection_color="#0F766E",
+                icon_color_mode="tinted",
+            ),
+        ),
+    )
+}
+
+
+def list_theme_presets() -> list[ThemePreset]:
+    """Return all 12 built-in dark theme presets in display order."""
+    return list(THEME_PRESETS.values())
+
+
+def get_theme_preset(name_or_id: str) -> ThemeConfig:
+    """Look up a built-in ThemePreset by id (e.g. ``'nordic_slate'``) or display label."""
+    key = name_or_id.strip().lower().replace(" ", "_").replace("-", "_")
+    if key in THEME_PRESETS:
+        return THEME_PRESETS[key].config
+    for preset in THEME_PRESETS.values():
+        if preset.label.lower() == name_or_id.strip().lower():
+            return preset.config
+    available = ", ".join(THEME_PRESETS.keys())
+    raise KeyError(f"Unknown theme preset {name_or_id!r}. Available presets: {available}")
 
 
 def _register_svg_zips_arg(svg_zips: SvgZipRegistration | None) -> None:
@@ -182,7 +371,7 @@ def _register_svg_zips_arg(svg_zips: SvgZipRegistration | None) -> None:
 
 
 class ThemeManager(QObject):
-    """Single source of truth for applying key-color themes, icon theme colors, and app icons.
+    """Single source of truth for applying themes, presets, icon theme colors, and app icons.
 
     Supports an application-specific ``default_config`` (used when no saved settings are loaded,
     when filling missing/invalid keys in loaded dicts, and when resetting to defaults), plain
@@ -279,7 +468,11 @@ class ThemeManager(QObject):
         sizes: Sequence[int] = DEFAULT_ICO_SIZES,
     ) -> Path:
         """Export the current 2-layer app icon (reflecting key color) to a multi-size ``.ico`` file."""
-        icon = self.build_preview_app_icon(self._config, sizes=tuple(int(s) for s in sizes), device_pixel_ratio=1.0)
+        icon = self.build_preview_app_icon(
+            self._config,
+            sizes=tuple(int(s) for s in sizes),
+            device_pixel_ratio=1.0,
+        )
         if icon is None:
             raise ValueError("Cannot export app icon: app_icon_svg was not configured")
         return export_icon_to_ico(icon, output_path, sizes=sizes)
@@ -304,6 +497,11 @@ class ThemeManager(QObject):
             self._colors = self.build_preview_colors(loaded)
         return loaded
 
+    def apply_preset(self, preset_name_or_id: str, *, save: bool = True) -> QPalette:
+        """Apply one of the built-in named ThemePresets (e.g. ``'nordic_slate'``)."""
+        preset_cfg = get_theme_preset(preset_name_or_id)
+        return self.apply(preset_cfg, save=save)
+
     def reset_to_defaults(self, *, apply: bool = True, save: bool = True) -> ThemeConfig:
         """Reset current theme settings back to this application's ``default_config``."""
         if apply:
@@ -317,10 +515,13 @@ class ThemeManager(QObject):
         self,
         parent: QWidget | None = None,
         *,
-        title: str = "Theme & Key Color Settings",
+        title: str = "Theme & Color Settings",
+        theme_presets: Sequence[ThemePreset] | None = None,
         presets: Sequence[tuple[str, str]] | None = None,
         preview_app_icon_svg: SvgSource | None = None,
+        show_theme_presets: bool = True,
         show_presets: bool = True,
+        show_color_fields: bool = True,
         show_icon_mode: bool = True,
         show_app_icon_option: bool = True,
         show_preview: bool = True,
@@ -336,9 +537,12 @@ class ThemeManager(QObject):
             self,
             parent,
             title=title,
+            theme_presets=tuple(theme_presets) if theme_presets is not None else tuple(list_theme_presets()),
             presets=tuple(presets) if presets is not None else DEFAULT_KEY_COLOR_PRESETS,
             preview_app_icon_svg=preview_app_icon_svg,
+            show_theme_presets=show_theme_presets,
             show_presets=show_presets,
+            show_color_fields=show_color_fields,
             show_icon_mode=show_icon_mode,
             show_app_icon_option=show_app_icon_option,
             show_preview=show_preview,
@@ -351,6 +555,9 @@ class ThemeManager(QObject):
         """Derive DarkThemeColors for a draft config without mutating the live app."""
         return derive_dark_colors(
             draft.key_color,
+            background_color=draft.background_color,
+            text_color=draft.text_color,
+            selection_color=draft.selection_color,
             icon_color_mode=draft.icon_color_mode,
             custom_icon_color=draft.custom_icon_color,
             base_colors=self._base_colors,
@@ -372,7 +579,7 @@ class ThemeManager(QObject):
         if self._app_icon_svg is None:
             return None
         colors = self.build_preview_colors(draft)
-        badge_bg = colors.highlight if draft.recolor_app_icon else _DEFAULT_APP_BADGE_NEUTRAL_BG
+        badge_bg = colors.accent if draft.recolor_app_icon else _DEFAULT_APP_BADGE_NEUTRAL_BG
         return create_app_badge_icon(
             self._app_icon_svg,
             background_color=badge_bg,
@@ -408,10 +615,14 @@ class ThemeManager(QObject):
 def init_theme(
     app: QApplication,
     *,
-    default_key_color: str = "#3B82F6",
-    default_icon_color_mode: IconColorMode = "tinted",
+    default_preset: str | None = None,
+    default_key_color: str | None = None,
+    default_background_color: str | None = None,
+    default_text_color: str | None = None,
+    default_selection_color: str | None = None,
+    default_icon_color_mode: IconColorMode | None = None,
     default_custom_icon_color: str | None = None,
-    default_recolor_app_icon: bool = True,
+    default_recolor_app_icon: bool | None = None,
     default_config: ThemeConfig | None = None,
     config_dict: Mapping[str, Any] | None = None,
     base_colors: DarkThemeColors | None = None,
@@ -422,18 +633,33 @@ def init_theme(
     use_fusion_style: bool = True,
     apply_immediately: bool = True,
 ) -> ThemeManager:
-    """Initialize the app's dark theme with application-defined default key color & options.
+    """Initialize the app's dark theme with application-defined default preset / colors.
 
-    Pass ``svg_zips`` (single path, list of paths, or ``{alias: path}`` mapping) to register
-    external SVG ZIP archives immediately so ``app_icon_svg="zip://..."`` and
-    ``SvgPictogramIcon("zip://...")`` work right away.
+    Pass ``default_preset`` (e.g. ``'nordic_slate'`` or ``'tokyo_violet'``) and/or individual
+    ``default_*`` color overrides to establish the app's standard theme when no saved settings
+    are loaded. Pass ``svg_zips`` to register external SVG ZIP archives right away.
     """
-    resolved_default = default_config or ThemeConfig(
-        key_color=default_key_color,
-        icon_color_mode=default_icon_color_mode,
-        custom_icon_color=default_custom_icon_color,
-        recolor_app_icon=default_recolor_app_icon,
-    )
+    if default_config is not None:
+        resolved_default = default_config
+    else:
+        base_default = get_theme_preset(default_preset) if default_preset is not None else ThemeConfig()
+        updates: dict[str, Any] = {}
+        if default_key_color is not None:
+            updates["key_color"] = default_key_color
+        if default_background_color is not None:
+            updates["background_color"] = default_background_color
+        if default_text_color is not None:
+            updates["text_color"] = default_text_color
+        if default_selection_color is not None:
+            updates["selection_color"] = default_selection_color
+        if default_icon_color_mode is not None:
+            updates["icon_color_mode"] = default_icon_color_mode
+        if default_custom_icon_color is not None:
+            updates["custom_icon_color"] = default_custom_icon_color
+        if default_recolor_app_icon is not None:
+            updates["recolor_app_icon"] = default_recolor_app_icon
+        resolved_default = replace(base_default, **updates) if updates else base_default
+
     return ThemeManager(
         app,
         default_config=resolved_default,

@@ -29,7 +29,16 @@ from .svg_bundle import (
     unregister_svg_zip,
 )
 from .svg_icon import SvgPictogramIcon, create_app_badge_icon
-from .theme_manager import IconColorMode, ThemeConfig, ThemeManager, init_theme
+from .theme_manager import (
+    THEME_PRESETS,
+    IconColorMode,
+    ThemeConfig,
+    ThemeManager,
+    ThemePreset,
+    get_theme_preset,
+    init_theme,
+    list_theme_presets,
+)
 
 __all__ = [
     "DEFAULT_ICO_SIZES",
@@ -38,8 +47,10 @@ __all__ = [
     "ExportIconFormat",
     "IconColorMode",
     "SvgPictogramIcon",
+    "THEME_PRESETS",
     "ThemeConfig",
     "ThemeManager",
+    "ThemePreset",
     "ThemeSettingsDialog",
     "apply_dark_theme",
     "blend_colors",
@@ -54,9 +65,11 @@ __all__ = [
     "export_svg_bytes_to_ico",
     "export_used_icons",
     "export_used_svgs_to_zip",
+    "get_theme_preset",
     "init_theme",
     "is_zip_svg_uri",
     "list_registered_svg_zips",
+    "list_theme_presets",
     "list_used_svgs",
     "open_color_settings_dialog",
     "register_svg_zip",
