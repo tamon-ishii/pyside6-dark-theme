@@ -42,6 +42,13 @@ from .theme_manager import (
     init_theme,
     list_theme_presets,
 )
+from .ui_binder import (
+    IconSpec,
+    bind_ui_icons,
+    extract_ui_svg_map,
+    get_bound_ui_icons,
+    load_ui,
+)
 
 __all__ = [
     "DEFAULT_ICO_SIZES",
@@ -49,6 +56,7 @@ __all__ = [
     "DarkThemeColors",
     "ExportIconFormat",
     "IconColorMode",
+    "IconSpec",
     "SvgPictogramIcon",
     "THEME_PRESETS",
     "ThemeAppearance",
@@ -58,6 +66,7 @@ __all__ = [
     "ThemeSettingsDialog",
     "apply_dark_theme",
     "apply_theme",
+    "bind_ui_icons",
     "blend_colors",
     "build_dark_palette",
     "clear_registered_svg_zips",
@@ -71,13 +80,16 @@ __all__ = [
     "export_svg_bytes_to_ico",
     "export_used_icons",
     "export_used_svgs_to_zip",
+    "extract_ui_svg_map",
     "generate_random_theme_config",
+    "get_bound_ui_icons",
     "get_theme_preset",
     "init_theme",
     "is_zip_svg_uri",
     "list_registered_svg_zips",
     "list_theme_presets",
     "list_used_svgs",
+    "load_ui",
     "open_color_settings_dialog",
     "register_svg_zip",
     "relative_luminance",

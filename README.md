@@ -182,7 +182,43 @@ icon_settings.export_ico("dist/settings.ico")
 manager.export_app_icon_ico("dist/app.ico")
 ```
 
-### 3. 低レベル API（パレット書き換え・アイコン単体利用）
+### 3. Qt Designer (`.ui`) のアイコン自動バインド（`QUiLoader` / `pyside6-uic` 共通）
+
+`QUiLoader` でも `pyside6-uic` でも、同じ **`bind_ui_icons()`**（および `QUiLoader` 向け 1 行ラッパー **`load_ui()`**）で `.ui` 内の `.svg` アイコンを自動バインドできます。
+
+```python
+from pyside6_dark_theme import bind_ui_icons, get_bound_ui_icons, load_ui
+
+# パターン A: QUiLoader で .ui を読み込みつつ全 .svg アイコンを自動バインド（1 行）
+window = load_ui(
+    "forms/main.ui",
+    color_overrides={"btnDelete": "#F87171"},  # 個別色優先（テーマ変更で上書きされない）
+)
+
+# パターン B: pyside6-uic で生成した UI に同じ関数でバインド
+self.ui.setupUi(self)
+bind_ui_icons(
+    self,
+    ui_file="forms/main.ui",                   # .ui が手元にある場合（Designer で普通に貼った .svg を自動検出）
+    color_overrides={"btnDelete": "#F87171"},
+)
+
+# パターン C: .ui を配布しない pyside6-uic 構成（Designer の動的プロパティ svgIcon / svgIconColor を自動検出）
+self.ui.setupUi(self)
+bind_ui_icons(
+    self,
+    icons={"btnCustom": ("zip://star.svg", "#F59E0B")},  # Python 側からの上書きも可能
+)
+
+# バインド後に個別色を変更・テーマ復帰することも可能
+get_bound_ui_icons(window)["btnDelete"].set_color("#C084FC")
+get_bound_ui_icons(window)["btnDelete"].reset_to_theme()
+```
+
+- **ZIP との自動連携**: `prefer_zip=True`（デフォルト）により、Designer 上でローカルの `icons/settings.svg` を指定していても、実行時に `register_svg_zip("icons.zip")` していれば自動で ZIP 内の `settings.svg` から読み込みます。
+- **個別色指定の優先順位**: 引数 `icons` のタプル色 > `color_overrides` > Designer 動的プロパティ `svgIconColor` > 共有テーマカラー。
+
+### 4. 低レベル API（パレット書き換え・アイコン単体利用）
 
 ```python
 from pyside6_dark_theme import DarkThemeColors, SvgPictogramIcon, apply_theme

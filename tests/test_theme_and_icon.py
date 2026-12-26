@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import json
 import os
 from pathlib import Path
@@ -26,6 +27,7 @@ from pyside6_dark_theme import (
     ThemeManager,
     ThemeSettingsDialog,
     apply_dark_theme,
+    bind_ui_icons,
     build_dark_palette,
     clear_registered_svg_zips,
     clear_used_svgs,
@@ -35,12 +37,15 @@ from pyside6_dark_theme import (
     export_icon_to_ico,
     export_used_icons,
     export_used_svgs_to_zip,
+    extract_ui_svg_map,
     generate_random_theme_config,
+    get_bound_ui_icons,
     get_theme_preset,
     init_theme,
     list_registered_svg_zips,
     list_theme_presets,
     list_used_svgs,
+    load_ui,
     open_color_settings_dialog,
     register_svg_zip,
     relative_luminance,
@@ -756,6 +761,126 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
 
             direct_ico = export_icon_to_ico(square_icon, root / "direct.ico", sizes=(24,))
             self.assertEqual(struct.unpack_from("<HHH", direct_ico.read_bytes(), 0), (0, 1, 1))
+
+    def test_load_ui_and_bind_ui_icons_unified_for_quiloader_and_uic(self) -> None:
+        sample_ui_xml = """<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>SampleForm</class>
+ <widget class="QWidget" name="SampleForm">
+  <widget class="QPushButton" name="btnTheme">
+   <property name="text"><string>Theme</string></property>
+   <property name="icon">
+    <iconset><normaloff>icons/square.svg</normaloff>icons/square.svg</iconset>
+   </property>
+  </widget>
+  <widget class="QPushButton" name="btnDelete">
+   <property name="text"><string>Delete</string></property>
+   <property name="icon">
+    <iconset><normaloff>icons/circle.svg</normaloff>icons/circle.svg</iconset>
+   </property>
+   <property name="svgIconColor" stdset="0">
+    <string>#F87171</string>
+   </property>
+  </widget>
+  <widget class="QTabWidget" name="tabWidget">
+   <widget class="QWidget" name="tabHome">
+    <attribute name="title"><string>Home</string></attribute>
+    <attribute name="icon">
+     <iconset><normaloff>icons/square.svg</normaloff>icons/square.svg</iconset>
+    </attribute>
+   </widget>
+  </widget>
+  <action name="actionSave">
+   <property name="text"><string>Save</string></property>
+   <property name="icon">
+    <iconset><normaloff>icons/circle.svg</normaloff>icons/circle.svg</iconset>
+   </property>
+  </action>
+ </widget>
+</ui>
+"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            icons_dir = root / "icons"
+            icons_dir.mkdir()
+            (icons_dir / "square.svg").write_text(SOLID_SQUARE_SVG, encoding="utf-8")
+            (icons_dir / "circle.svg").write_text(SOLID_CIRCLE_SVG, encoding="utf-8")
+            ui_path = root / "sample.ui"
+            ui_path.write_text(sample_ui_xml, encoding="utf-8")
+
+            # Verify build-time extraction helper
+            extracted = extract_ui_svg_map(ui_path)
+            self.assertEqual(
+                extracted,
+                {
+                    "btnTheme": "icons/square.svg",
+                    "btnDelete": "icons/circle.svg",
+                    "tabHome": "icons/square.svg",
+                    "actionSave": "icons/circle.svg",
+                },
+            )
+
+            # 1) QUiLoader one-line load_ui() with local SVGs + Designer dynamic svgIconColor + color_overrides
+            SvgPictogramIcon.set_theme_color("#38BDF8")
+            loaded = load_ui(ui_path, color_overrides={"actionSave": "#F59E0B"})
+            gc.collect()  # Bound icons must stay alive with loaded widget!
+
+            btn_theme = loaded.findChild(QPushButton, "btnTheme")
+            btn_delete = loaded.findChild(QPushButton, "btnDelete")
+            tab_widget = loaded.findChild(QTabWidget, "tabWidget")
+            act_save = loaded.findChild(QAction, "actionSave")
+            assert btn_theme and btn_delete and tab_widget and act_save
+
+            # Theme icon follows #38BDF8, Designer svgIconColor keeps #F87171, color_overrides keeps #F59E0B
+            self.assertEqual(btn_theme.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#38BDF8"))
+            self.assertEqual(btn_delete.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#F87171"))
+            self.assertEqual(tab_widget.tabIcon(0).pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#38BDF8"))
+            self.assertEqual(act_save.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#F59E0B"))
+
+            # Runtime theme change updates theme-following icons & tabs, preserves per-icon overrides
+            SvgPictogramIcon.set_theme_color("#10B981")
+            self.assertEqual(btn_theme.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#10B981"))
+            self.assertEqual(tab_widget.tabIcon(0).pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#10B981"))
+            self.assertEqual(btn_delete.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#F87171"))
+            self.assertEqual(act_save.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#F59E0B"))
+
+            # Post-bind individual color change via get_bound_ui_icons()
+            get_bound_ui_icons(loaded)["btnDelete"].set_color("#C084FC")
+            self.assertEqual(btn_delete.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#C084FC"))
+
+            # 2) pyside6-uic style (no .ui file at runtime): dynamic properties svgIcon/svgIconColor + ZIP
+            zip_path = root / "dist_icons.zip"
+            with zipfile.ZipFile(zip_path, "w") as zf:
+                zf.writestr("square.svg", SOLID_SQUARE_SVG)
+                zf.writestr("circle.svg", SOLID_CIRCLE_SVG)
+            register_svg_zip(zip_path)
+
+            uic_root = QWidget()
+            uic_root.setObjectName("UicForm")
+            uic_btn = QPushButton(uic_root)
+            uic_btn.setObjectName("btnUicTheme")
+            uic_btn.setProperty("svgIcon", "icons/square.svg")  # auto-resolved via registered ZIP!
+
+            uic_del = QPushButton(uic_root)
+            uic_del.setObjectName("btnUicDelete")
+            uic_del.setProperty("svgIcon", "zip://circle.svg")
+            uic_del.setProperty("svgIconColor", "#F43F5E")
+
+            uic_extra = QPushButton(uic_root)
+            uic_extra.setObjectName("btnUicExtra")
+
+            # Same bind_ui_icons() interface without ui_file!
+            bind_ui_icons(uic_root, icons={"btnUicExtra": ("zip://square.svg", "#FACC15")})
+            gc.collect()
+
+            self.assertEqual(uic_btn.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#10B981"))
+            self.assertEqual(uic_del.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#F43F5E"))
+            self.assertEqual(uic_extra.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#FACC15"))
+
+            SvgPictogramIcon.set_theme_color("#A855F7")
+            self.assertEqual(uic_btn.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#A855F7"))
+            self.assertEqual(uic_del.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#F43F5E"))
+            self.assertEqual(uic_extra.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#FACC15"))
 
     def test_invalid_svg_raises_value_error(self) -> None:
         with self.assertRaises(ValueError):
