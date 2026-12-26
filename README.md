@@ -237,8 +237,12 @@ delete_icon.reset_to_theme()
 ## デモの実行・テスト
 
 ```bash
-# インタラクティブデモの起動
+# メインデモ（18 テーマ・設定ダイアログ・JSON 保存/ロード）
 python examples/demo.py
+
+# Qt Designer (.ui) 自動バインドサンプル（QUiLoader 版 / pyside6-uic 版）
+python examples/ui_binding_demo/demo_quiloader.py
+python examples/ui_binding_demo/demo_uic.py
 
 # 自動テスト（ヘッドレス実行可）
 QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -v
