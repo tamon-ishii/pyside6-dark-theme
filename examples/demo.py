@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMainWindow,
+    QProgressBar,
     QPushButton,
     QRadioButton,
     QSlider,
@@ -232,10 +233,17 @@ class DemoWindow(QMainWindow):
         checks_row.addStretch()
         controls_layout.addLayout(checks_row)
 
+        slider_progress_row = QHBoxLayout()
         slider = QSlider(Qt.Orientation.Horizontal, self)
         slider.setRange(0, 100)
         slider.setValue(65)
-        controls_layout.addWidget(slider)
+        progress = QProgressBar(self)
+        progress.setRange(0, 100)
+        progress.setValue(65)
+        slider.valueChanged.connect(progress.setValue)
+        slider_progress_row.addWidget(slider, 1)
+        slider_progress_row.addWidget(progress, 1)
+        controls_layout.addLayout(slider_progress_row)
 
         list_widget = QListWidget(self)
         list_widget.setAlternatingRowColors(True)

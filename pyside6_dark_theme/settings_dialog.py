@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QProgressBar,
     QPushButton,
     QSlider,
     QTabWidget,
@@ -453,10 +454,17 @@ class ThemeSettingsDialog(QDialog):
         pv_input_row.addWidget(pv_check)
         preview_layout.addLayout(pv_input_row)
 
+        pv_meter_row = QHBoxLayout()
         pv_slider = QSlider(Qt.Orientation.Horizontal, self._preview_group)
         pv_slider.setRange(0, 100)
         pv_slider.setValue(68)
-        preview_layout.addWidget(pv_slider)
+        pv_progress = QProgressBar(self._preview_group)
+        pv_progress.setRange(0, 100)
+        pv_progress.setValue(68)
+        pv_slider.valueChanged.connect(pv_progress.setValue)
+        pv_meter_row.addWidget(pv_slider, 1)
+        pv_meter_row.addWidget(pv_progress, 1)
+        preview_layout.addLayout(pv_meter_row)
 
         self._pv_list = QListWidget(self._preview_group)
         self._pv_list.setAlternatingRowColors(True)
