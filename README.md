@@ -234,16 +234,22 @@ delete_icon.set_color("#C084FC")
 delete_icon.reset_to_theme()
 ```
 
-## デモの実行・テスト
+## サンプル一覧
+
+| サンプル | 内容 | 実行コマンド |
+| --- | --- | --- |
+| [`examples/demo.py`](examples/demo.py) | メインデモ（Dark / Light 18 テーマ、設定ダイアログのリアルタイムプレビュー、おまかせ配色、JSON 保存/ロード、2 層アプリアイコン、個別色優先） | `python examples/demo.py` |
+| [`examples/ui_binding_demo/demo_quiloader.py`](examples/ui_binding_demo/demo_quiloader.py) | `QUiLoader` + `load_ui()` による `.ui` 内 SVG アイコン自動バインド、Designer 動的プロパティ `svgIconColor` / `color_overrides` の動作確認 | `python examples/ui_binding_demo/demo_quiloader.py` |
+| [`examples/ui_binding_demo/demo_uic.py`](examples/ui_binding_demo/demo_uic.py) | `pyside6-uic` で生成した UI クラスに対する `bind_ui_icons()` 統一バインド、テーマ切替、個別色変更・テーマ復帰の動作確認 | `python examples/ui_binding_demo/demo_uic.py` |
+
+### `examples/ui_binding_demo/` の関連ファイル
+- [`examples/ui_binding_demo/sample_window.ui`](examples/ui_binding_demo/sample_window.ui) — Qt Designer 用サンプル `.ui`（ボタン・タブ・リスト項目への `.svg` 指定と `svgIconColor` 動的プロパティの例）
+- [`examples/ui_binding_demo/ui_sample_window.py`](examples/ui_binding_demo/ui_sample_window.py) — `pyside6-uic sample_window.ui` で生成した Python UI コード
+- `examples/ui_binding_demo/icons/` — サンプル SVG ピクトグラム（`home.svg`, `settings.svg`, `star.svg`, `trash.svg`）
+
+## テスト
 
 ```bash
-# メインデモ（18 テーマ・設定ダイアログ・JSON 保存/ロード）
-python examples/demo.py
-
-# Qt Designer (.ui) 自動バインドサンプル（QUiLoader 版 / pyside6-uic 版）
-python examples/ui_binding_demo/demo_quiloader.py
-python examples/ui_binding_demo/demo_uic.py
-
 # 自動テスト（ヘッドレス実行可）
 QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -v
 ```
