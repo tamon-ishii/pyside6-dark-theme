@@ -1,12 +1,12 @@
 # pyside6-dark-theme
 
-`QPalette` ベースの PySide6 用 **ダーク＆ライトテーマ（計 18 プリセット）**、キーカラー・背景色・フォント色・選択色のカスタマイズ＆おまかせ配色をリアルタイムプレビューできる設定ダイアログ、および実行時に色変更できる `QIcon` 互換の SVG ピクトグラムアイコンライブラリです。
+PySide6 用の **ダーク＆ライトテーマ（計 18 プリセット）**、色変えダイアログによるリアルタイムカラー変更、Qt Designer（`.ui`）対応、および実行時に色変更できる `QIcon` 互換の SVG ピクトグラムアイコンライブラリです。
 
 ## スクリーンショット
 
-### 設定ダイアログ（Dark / Light 18 テーマ & おまかせ配色 & ローカルリアルタイムプレビュー）
+### 色変えダイアログ（Dark / Light 18 テーマ & おまかせ配色 & リアルタイムプレビュー）
 
-![設定ダイアログのローカルプレビュー](docs/images/settings_preview.png)
+![色変えダイアログのリアルタイムプレビュー](docs/images/settings_preview.png)
 
 ### 代表的なダークテーマ（6 種）
 
@@ -58,24 +58,18 @@
 
 </details>
 
-## 主な機能
+## 特徴
 
-- **ダーク＆ライトテーマ (`dark_theme.py`, `color_utils.py`)**
-  - 既存の `QPalette` を取得し、`Active` / `Inactive` / `Disabled` の各 `ColorGroup` と全 `ColorRole` を書き換えます（背景輝度に応じて `Qt.ColorScheme.Dark` / `Light` も自動設定）。
-  - 背景色・フォント色・キーカラー・選択色から、入力欄・ボタン・枠線・無効文字・選択テキスト（白/黒自動判定）を自動で調和させて生成します。
-- **18 テーマプリセット（Dark 12 + Light 6）& アプリ標準の初期化・辞書保存 (`theme_manager.py`)**
-  - `init_theme(app, default_preset="nordic_slate", ...)` や `default_background_color` / `default_text_color` / `default_key_color` / `default_selection_color` でアプリ固有の標準テーマを初期化できます。
-  - `manager.apply_preset("warm_paper")` で 1 行切替、`generate_random_theme_config(appearance="dark" | "light")` で調和の取れたおまかせ配色を生成、`manager.to_dict()` / `manager.load_dict(data)` で JSON / YAML / TOML などの設定ファイルへ簡単に保存・復元できます（`QSettings` にも対応）。
-- **オプションのカラー設定ダイアログ (`settings_dialog.py`)**
-  - `open_color_settings_dialog(manager, parent=...)` で 1 行呼び出し可能。Dark / Light タブ付きの 18 テーマプリセット、**Randomize Dark / Randomize Light（おまかせ配色）**、キーカラー・背景色・フォント色・選択色・アイコンモードをダイアログ内のローカルプレビューでリアルタイム確認でき、`Apply` / `OK` 確定時のみアプリ全体へ反映されます。
-  - `show_theme_presets`, `show_randomize`, `show_presets`, `show_color_fields`, `show_icon_mode`, `show_app_icon_option`, `show_preview` で表示項目を自由にカスタマイズできます。
-- **実行時に色変更できる SVG ピクトグラムアイコン (`svg_icon.py`)**
-  - `QIcon` サブクラスとしてそのまま利用でき、`bind()` / `bind_tab()` / `bind_callback()` でテーマ変更時に UI へ自動反映できます。
-  - **色の優先順位**：個別指定色（`color=...` / `set_color(...)`） > 共有アイコンテーマカラー（`neutral` / `tinted` / `key_color` / `custom`）。
-  - `create_app_badge_icon()` で、キーカラーの角丸バッジ背景＋輝度自動判定ピクトグラムの 2 層アプリアイコンを生成できます。
-- **ZIP アーカイブからの SVG ロード (`zip://...` 記法) & icon / ZIP エクスポート (`svg_bundle.py`)**
-  - `register_svg_zip("icons.zip")`（エイリアス登録や `init_theme(..., svg_zips=...)` にも対応）で外部 ZIP を登録し、`zip://settings.svg` / `zip://brand/logo.svg` 記法で SVG を直接ロードできます（Qt リソース `:/...` やローカルファイルと混在可能）。
-  - アプリ内で使用した SVG は自動追跡され、`export_used_svgs_to_zip()` でそのまま再ロード可能な ZIP へ、`export_used_icons()` / `icon.export_ico()` / `manager.export_app_icon_ico()` でマルチサイズ `.ico` / `.png` / `.svg` へ書き出せます。
+- **色変えダイアログでリアルタイムにプレビュー＆変更**
+  - `open_color_settings_dialog()` を 1 行呼ぶだけで、18 テーマ（Dark 12 + Light 6）・おまかせ配色・キーカラー・背景色・フォント色・選択色・アイコンカラーをダイアログ内でリアルタイムにプレビューし、そのままアプリ全体へ一括適用できます。
+- **Qt Designer からさまざまな方法で簡単に適用**
+  - `QUiLoader`（`load_ui()`）でも `pyside6-uic`（`bind_ui_icons()`）でも同じインターフェイスで `.ui` 内の SVG アイコンを自動バインドできます。
+  - Designer で普通にアイコンを設定する方式、動的プロパティ（`svgIcon` / `svgIconColor`）で指定する方式、Python 側から `color_overrides` / `icons` で上書きする方式、登録済み ZIP から自動解決する方式など、開発スタイルに合わせて柔軟に選べます。
+- **アプリ標準カラーの初期化 & 辞書での保存・ロード**
+  - `init_theme()` でアプリ固有の標準テーマを初期化でき、`to_dict()` / `load_dict()` で JSON・YAML・TOML 等への保存と復元が簡単に行えます。
+- **実行時に色変更できる SVG アイコン & ZIP / `.ico` エクスポート**
+  - `QIcon` 互換の SVG ピクトグラムアイコンをテーマカラーに自動追従させつつ、個別色指定を優先維持できます。
+  - 外部 ZIP の登録（`zip://...` 記法）でのロードや、使用中 SVG の ZIP / マルチサイズ `.ico` / `.png` への書き出しにも対応しています。
 
 ## インストール
 
@@ -87,7 +81,7 @@ pip install -e .
 
 ## 使い方
 
-### 1. アプリ標準の初期化・プリセット切替・辞書での保存/ロード・設定ダイアログ
+### 1. アプリ標準の初期化・色変えダイアログ・辞書での保存/ロード
 
 ```python
 import json
@@ -127,7 +121,7 @@ btn_settings = QPushButton("Theme Settings...")
 settings_icon.bind(btn_settings)
 
 def on_open_settings() -> None:
-    # オプションのカラー設定ダイアログを 1 行で起動（Restore Defaults もアプリ標準へ戻る）
+    # 色変えダイアログを 1 行で起動（Restore Defaults もアプリ標準へ戻る）
     updated_dict = open_color_settings_dialog(
         manager,
         parent=window,
@@ -218,13 +212,13 @@ get_bound_ui_icons(window)["btnDelete"].reset_to_theme()
 - **ZIP との自動連携**: `prefer_zip=True`（デフォルト）により、Designer 上でローカルの `icons/settings.svg` を指定していても、実行時に `register_svg_zip("icons.zip")` していれば自動で ZIP 内の `settings.svg` から読み込みます。
 - **個別色指定の優先順位**: 引数 `icons` のタプル色 > `color_overrides` > Designer 動的プロパティ `svgIconColor` > 共有テーマカラー。
 
-### 4. 低レベル API（パレット書き換え・アイコン単体利用）
+### 4. シンプル API（テーマ適用・アイコン単体利用）
 
 ```python
 from pyside6_dark_theme import DarkThemeColors, SvgPictogramIcon, apply_theme
 
-# パレット書き換えのみ行う場合
-palette = apply_theme(app, DarkThemeColors(highlight="#10B981", icon="#CBD5E1"))
+# テーマのみ直接適用する場合
+apply_theme(app, DarkThemeColors(highlight="#10B981", icon="#CBD5E1"))
 
 # 共有アイコンテーマカラーを直接変更
 SvgPictogramIcon.set_theme_color("#38BDF8")
@@ -238,7 +232,7 @@ delete_icon.reset_to_theme()
 
 | サンプル | 内容 | 実行コマンド |
 | --- | --- | --- |
-| [`examples/demo.py`](examples/demo.py) | メインデモ（Dark / Light 18 テーマ、設定ダイアログのリアルタイムプレビュー、おまかせ配色、JSON 保存/ロード、2 層アプリアイコン、個別色優先） | `python examples/demo.py` |
+| [`examples/demo.py`](examples/demo.py) | メインデモ（Dark / Light 18 テーマ、色変えダイアログのリアルタイムプレビュー、おまかせ配色、JSON 保存/ロード、2 層アプリアイコン、個別色優先） | `python examples/demo.py` |
 | [`examples/ui_binding_demo/demo_quiloader.py`](examples/ui_binding_demo/demo_quiloader.py) | `QUiLoader` + `load_ui()` による `.ui` 内 SVG アイコン自動バインド、Designer 動的プロパティ `svgIconColor` / `color_overrides` の動作確認 | `python examples/ui_binding_demo/demo_quiloader.py` |
 | [`examples/ui_binding_demo/demo_uic.py`](examples/ui_binding_demo/demo_uic.py) | `pyside6-uic` で生成した UI クラスに対する `bind_ui_icons()` 統一バインド、テーマ切替、個別色変更・テーマ復帰の動作確認 | `python examples/ui_binding_demo/demo_uic.py` |
 
