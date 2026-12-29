@@ -68,7 +68,7 @@ PySide6 用の **ダーク＆ライトテーマ（計 18 プリセット）**、
 - **アプリ標準カラーの初期化 & 辞書での保存・ロード**
   - `init_theme()` でアプリ固有の標準テーマを初期化でき、`to_dict()` / `load_dict()` で JSON・YAML・TOML 等への保存と復元が簡単に行えます。
 - **実行時に色変更できる SVG アイコン & ZIP / `.ico` エクスポート**
-  - `QIcon` 互換の SVG ピクトグラムアイコンをテーマカラーに自動追従させつつ、個別色指定を優先維持できます。
+  - `QIcon` 互換の SVG ピクトグラムアイコンを、`tabs.addTab(page, icon, "Tab")` や `btn.setIcon(icon)` など標準の Qt API に直接渡した場合でもリアルタイムに色追従させつつ、個別色指定を優先維持できます。
   - 外部 ZIP の登録（`zip://...` 記法）でのロードや、使用中 SVG の ZIP / マルチサイズ `.ico` / `.png` への書き出しにも対応しています。
 
 ## インストール
@@ -115,10 +115,10 @@ manager = init_theme(
 
 window = QMainWindow()
 
-# color を省略するとテーマカラーに追従（bind で自動更新）
+# color を省略するとテーマカラーに追従（setIcon / addTab への直接渡し・bind() のどちらも自動更新）
 settings_icon = SvgPictogramIcon("zip://settings.svg")
 btn_settings = QPushButton("Theme Settings...")
-settings_icon.bind(btn_settings)
+btn_settings.setIcon(settings_icon)
 
 def on_open_settings() -> None:
     # 色変えダイアログを 1 行で起動（Restore Defaults もアプリ標準へ戻る）

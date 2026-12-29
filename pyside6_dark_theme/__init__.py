@@ -50,7 +50,10 @@ from .ui_binder import (
     load_ui,
 )
 
+__version__ = "0.1.1"
+
 __all__ = [
+    "__version__",
     "DEFAULT_ICO_SIZES",
     "DEFAULT_KEY_COLOR_PRESETS",
     "DarkThemeColors",

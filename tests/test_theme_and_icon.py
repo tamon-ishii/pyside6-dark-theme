@@ -17,9 +17,24 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QSettings, QSize
 from PySide6.QtGui import QAction, QColor, QIcon, QImage, QPalette
-from PySide6.QtWidgets import QApplication, QListWidgetItem, QPushButton, QTabWidget, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QListWidget,
+    QListWidgetItem,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
+    QToolBox,
+    QToolButton,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QWidget,
+)
 
 from pyside6_dark_theme import (
+    __version__,
     DarkThemeColors,
     SvgPictogramIcon,
     THEME_PRESETS,
@@ -885,6 +900,262 @@ class DarkThemeAndSvgIconTests(unittest.TestCase):
     def test_invalid_svg_raises_value_error(self) -> None:
         with self.assertRaises(ValueError):
             SvgPictogramIcon("<svg><broken")
+
+    def test_package_version_matches_pyproject(self) -> None:
+        pyproject_path = Path(__file__).resolve().parent.parent / "pyproject.toml"
+        pyproject_text = pyproject_path.read_text(encoding="utf-8")
+        self.assertIn(f'version = "{__version__}"', pyproject_text)
+        self.assertEqual(__version__, "0.1.1")
+
+    def test_direct_qt_api_passing_updates_live_and_survives_gc(self) -> None:
+        """Direct Qt APIs that copy QIcon (addTab, setIcon, addItem, etc.) update live without bind()."""
+        SvgPictogramIcon.set_theme_color("#FF0000")
+
+        tabs = QTabWidget()
+        tab_page_1 = QWidget()
+        tab_page_2 = QWidget()
+        btn = QPushButton("Direct")
+        tool_btn = QToolButton()
+        action = QAction("Act")
+        combo = QComboBox()
+        list_widget = QListWidget()
+        tree = QTreeWidget()
+        tree.setColumnCount(2)
+        tree_item = QTreeWidgetItem(["Col0", "Col1"])
+        tree.addTopLevelItem(tree_item)
+        table = QTableWidget(1, 1)
+        table_item = QTableWidgetItem("Cell")
+        table.setItem(0, 0, table_item)
+        toolbox = QToolBox()
+        tb_page = QWidget()
+
+        # Pass SvgPictogramIcon directly to standard Qt APIs WITHOUT keeping Python references
+        tabs.addTab(tab_page_1, SvgPictogramIcon(SOLID_SQUARE_SVG, sizes=(24,), device_pixel_ratio=1.0), "Theme")
+        tabs.addTab(
+            tab_page_2,
+            SvgPictogramIcon(SOLID_SQUARE_SVG, color="#0000FF", sizes=(24,), device_pixel_ratio=1.0),
+            "Fixed",
+        )
+        btn.setIcon(SvgPictogramIcon(SOLID_SQUARE_SVG, sizes=(24,), device_pixel_ratio=1.0))
+        tool_btn.setIcon(SvgPictogramIcon(SOLID_SQUARE_SVG, sizes=(24,), device_pixel_ratio=1.0))
+        action.setIcon(SvgPictogramIcon(SOLID_SQUARE_SVG, sizes=(24,), device_pixel_ratio=1.0))
+        combo.addItem(SvgPictogramIcon(SOLID_SQUARE_SVG, sizes=(24,), device_pixel_ratio=1.0), "Item 0")
+        list_widget.addItem(
+            QListWidgetItem(SvgPictogramIcon(SOLID_SQUARE_SVG, sizes=(24,), device_pixel_ratio=1.0), "Row 0")
+        )
+        tree_item.setIcon(0, SvgPictogramIcon(SOLID_SQUARE_SVG, sizes=(24,), device_pixel_ratio=1.0))
+        tree_item.setIcon(1, SvgPictogramIcon(SOLID_SQUARE_SVG, sizes=(24,), device_pixel_ratio=1.0))
+        table_item.setIcon(SvgPictogramIcon(SOLID_SQUARE_SVG, sizes=(24,), device_pixel_ratio=1.0))
+        toolbox.addItem(tb_page, SvgPictogramIcon(SOLID_SQUARE_SVG, sizes=(24,), device_pixel_ratio=1.0), "Box")
+
+        # Also test explicit QIcon copy & per-icon runtime set_color() propagation
+        keep_icon = SvgPictogramIcon(SOLID_SQUARE_SVG, sizes=(24,), device_pixel_ratio=1.0)
+        copied_qicon = QIcon(keep_icon)
+        btn_single = QPushButton("Single")
+        btn_single.setIcon(keep_icon)
+
+        # Force GC cycles after dropping all temporary SvgPictogramIcon objects
+        for _ in range(3):
+            gc.collect()
+
+        # Show tabs + button and verify actual rendered QTabBar pixels change live!
+        tabs.resize(260, 120)
+        tabs.show()
+        self.app.processEvents()
+
+        def _count_rgb(img: QImage, target: tuple[int, int, int]) -> int:
+            r_t, g_t, b_t = target
+            count = 0
+            for y in range(img.height()):
+                for x in range(img.width()):
+                    c = img.pixelColor(x, y)
+                    if abs(c.red() - r_t) < 20 and abs(c.green() - g_t) < 20 and abs(c.blue() - b_t) < 20:
+                        count += 1
+            return count
+
+        bar_before = tabs.tabBar().grab().toImage()
+        self.assertGreater(_count_rgb(bar_before, (255, 0, 0)), 30)
+        self.assertGreater(_count_rgb(bar_before, (0, 0, 255)), 30)
+        self.assertEqual(_count_rgb(bar_before, (0, 255, 0)), 0)
+
+        # Change shared theme color -> all theme-following direct-passed icons update immediately
+        SvgPictogramIcon.set_theme_color("#00FF00")
+        self.app.processEvents()
+
+        bar_after = tabs.tabBar().grab().toImage()
+        self.assertEqual(_count_rgb(bar_after, (255, 0, 0)), 0)
+        self.assertGreater(_count_rgb(bar_after, (0, 255, 0)), 30)
+        self.assertGreater(_count_rgb(bar_after, (0, 0, 255)), 30)  # Fixed tab stays blue
+
+        # Verify pixmap color across every widget type
+        self.assertEqual(tabs.tabIcon(0).pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#00FF00"))
+        self.assertEqual(tabs.tabIcon(1).pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#0000FF"))
+        self.assertEqual(btn.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#00FF00"))
+        self.assertEqual(tool_btn.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#00FF00"))
+        self.assertEqual(action.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#00FF00"))
+        self.assertEqual(combo.itemIcon(0).pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#00FF00"))
+        self.assertEqual(list_widget.item(0).icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#00FF00"))
+        self.assertEqual(tree_item.icon(0).pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#00FF00"))
+        self.assertEqual(tree_item.icon(1).pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#00FF00"))
+        self.assertEqual(table_item.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#00FF00"))
+        self.assertEqual(toolbox.itemIcon(0).pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#00FF00"))
+        self.assertEqual(copied_qicon.pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#00FF00"))
+
+        # Individual set_color() propagates through both QIcon copy and widget without bind()
+        keep_icon.set_color("#F59E0B")
+        self.assertEqual(copied_qicon.pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#F59E0B"))
+        self.assertEqual(btn_single.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#F59E0B"))
+
+        # Clean teardown + GC stress
+        tabs.close()
+        del tabs, btn, tool_btn, action, combo, list_widget, tree, tree_item, table, table_item, toolbox, tb_page
+        del btn_single, copied_qicon, keep_icon
+        for _ in range(3):
+            gc.collect()
+        SvgPictogramIcon.set_theme_color("#38BDF8")
+
+    def test_one_liner_bind_and_new_bind_helpers(self) -> None:
+        SvgPictogramIcon.set_theme_color("#38BDF8")
+
+        btn = QPushButton("OneLiner")
+        SvgPictogramIcon(SOLID_SQUARE_SVG, sizes=(24,), device_pixel_ratio=1.0).bind(btn)
+
+        tree = QTreeWidget()
+        tree.setColumnCount(2)
+        t_item = QTreeWidgetItem(["A", "B"])
+        tree.addTopLevelItem(t_item)
+        SvgPictogramIcon(SOLID_SQUARE_SVG, sizes=(24,), device_pixel_ratio=1.0).bind(t_item)
+        SvgPictogramIcon(SOLID_CIRCLE_SVG, sizes=(24,), device_pixel_ratio=1.0).bind_tree_item(t_item, column=1)
+
+        toolbox = QToolBox()
+        page = QWidget()
+        toolbox.addItem(page, "Section 1")
+        SvgPictogramIcon(SOLID_SQUARE_SVG, sizes=(24,), device_pixel_ratio=1.0).bind_toolbox(toolbox, page)
+
+        combo = QComboBox()
+        combo.addItem("Choice 0")
+        SvgPictogramIcon(SOLID_SQUARE_SVG, sizes=(24,), device_pixel_ratio=1.0).bind_combo_item(combo, 0)
+
+        for _ in range(3):
+            gc.collect()
+
+        SvgPictogramIcon.set_theme_color("#10B981")
+        self.assertEqual(btn.icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#10B981"))
+        self.assertEqual(t_item.icon(0).pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#10B981"))
+        self.assertEqual(t_item.icon(1).pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#10B981"))
+        self.assertEqual(toolbox.itemIcon(0).pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#10B981"))
+        self.assertEqual(combo.itemIcon(0).pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#10B981"))
+
+    def test_load_ui_list_combo_toolbox_tree_table_and_gc_safety(self) -> None:
+        rich_ui_xml = """<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>RichForm</class>
+ <widget class="QWidget" name="RichForm">
+  <widget class="QListWidget" name="listWidget">
+   <item>
+    <property name="text"><string>Row 0</string></property>
+    <property name="icon"><iconset><normaloff>icons/square.svg</normaloff>icons/square.svg</iconset></property>
+   </item>
+   <item>
+    <property name="text"><string>Row 1</string></property>
+    <property name="icon"><iconset><normaloff>icons/circle.svg</normaloff>icons/circle.svg</iconset></property>
+   </item>
+  </widget>
+  <widget class="QComboBox" name="comboBox">
+   <item>
+    <property name="text"><string>Option 0</string></property>
+    <property name="icon"><iconset><normaloff>icons/square.svg</normaloff>icons/square.svg</iconset></property>
+   </item>
+  </widget>
+  <widget class="QToolBox" name="toolBox">
+   <widget class="QWidget" name="boxPage1">
+    <attribute name="label"><string>Box 1</string></attribute>
+    <attribute name="icon"><iconset><normaloff>icons/square.svg</normaloff>icons/square.svg</iconset></attribute>
+   </widget>
+  </widget>
+  <widget class="QTreeWidget" name="treeWidget">
+   <column><property name="text"><string>Name</string></property></column>
+   <column><property name="text"><string>Status</string></property></column>
+   <item>
+    <property name="text"><string>Top</string></property>
+    <property name="icon"><iconset><normaloff>icons/square.svg</normaloff>icons/square.svg</iconset></property>
+    <property name="text"><string>OK</string></property>
+    <property name="icon"><iconset><normaloff>icons/circle.svg</normaloff>icons/circle.svg</iconset></property>
+    <item>
+     <property name="text"><string>Child</string></property>
+     <property name="text"><string>Done</string></property>
+     <property name="icon"><iconset><normaloff>icons/square.svg</normaloff>icons/square.svg</iconset></property>
+    </item>
+   </item>
+  </widget>
+  <widget class="QTableWidget" name="tableWidget">
+   <row><property name="text"><string>R0</string></property></row>
+   <column><property name="text"><string>C0</string></property></column>
+   <column><property name="text"><string>C1</string></property></column>
+   <item row="0" column="1">
+    <property name="text"><string>Cell</string></property>
+    <property name="icon"><iconset><normaloff>icons/square.svg</normaloff>icons/square.svg</iconset></property>
+   </item>
+  </widget>
+ </widget>
+</ui>
+"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            icons_dir = root / "icons"
+            icons_dir.mkdir()
+            (icons_dir / "square.svg").write_text(SOLID_SQUARE_SVG, encoding="utf-8")
+            (icons_dir / "circle.svg").write_text(SOLID_CIRCLE_SVG, encoding="utf-8")
+            ui_path = root / "rich.ui"
+            ui_path.write_text(rich_ui_xml, encoding="utf-8")
+
+            SvgPictogramIcon.set_theme_color("#38BDF8")
+            loaded = load_ui(
+                ui_path,
+                color_overrides={
+                    "listWidget[1]": "#F43F5E",
+                    "treeWidget[0]:1": "#F59E0B",
+                },
+            )
+            for _ in range(3):
+                gc.collect()
+
+            lw = loaded.findChild(QListWidget, "listWidget")
+            cb = loaded.findChild(QComboBox, "comboBox")
+            tb = loaded.findChild(QToolBox, "toolBox")
+            tw = loaded.findChild(QTreeWidget, "treeWidget")
+            table = loaded.findChild(QTableWidget, "tableWidget")
+            assert lw and cb and tb and tw and table
+
+            self.assertEqual(lw.item(0).icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#38BDF8"))
+            self.assertEqual(lw.item(1).icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#F43F5E"))
+            self.assertEqual(cb.itemIcon(0).pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#38BDF8"))
+            self.assertEqual(tb.itemIcon(0).pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#38BDF8"))
+            top_item = tw.topLevelItem(0)
+            self.assertEqual(top_item.icon(0).pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#38BDF8"))
+            self.assertEqual(top_item.icon(1).pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#F59E0B"))
+            self.assertEqual(
+                top_item.child(0).icon(1).pixmap(24, 24).toImage().pixelColor(12, 12),
+                QColor("#38BDF8"),
+            )
+            self.assertEqual(table.item(0, 1).icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#38BDF8"))
+
+            # Change theme color after GC -> all theme-following items update, overrides stay fixed
+            del top_item
+            gc.collect()
+            SvgPictogramIcon.set_theme_color("#10B981")
+            self.assertEqual(lw.item(0).icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#10B981"))
+            self.assertEqual(lw.item(1).icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#F43F5E"))
+            self.assertEqual(cb.itemIcon(0).pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#10B981"))
+            self.assertEqual(tb.itemIcon(0).pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#10B981"))
+            top_item_after = tw.topLevelItem(0)
+            self.assertEqual(top_item_after.icon(0).pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#10B981"))
+            self.assertEqual(top_item_after.icon(1).pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#F59E0B"))
+            self.assertEqual(
+                top_item_after.child(0).icon(1).pixmap(24, 24).toImage().pixelColor(12, 12),
+                QColor("#10B981"),
+            )
+            self.assertEqual(table.item(0, 1).icon().pixmap(24, 24).toImage().pixelColor(12, 12), QColor("#10B981"))
 
 
 if __name__ == "__main__":
